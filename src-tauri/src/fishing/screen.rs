@@ -387,6 +387,20 @@ pub fn left(down: bool) -> bool {
     mouse(ABS | MOUSEEVENTF_LEFTDOWN, ax, ay)
 }
 
+/// Turn the wheel where the pointer is, `notches` clicks: positive scrolls down.
+pub fn wheel(notches: i32) -> bool {
+    const MOUSEEVENTF_WHEEL: u32 = 0x0800;
+    if halted() {
+        return false;
+    }
+    send(INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: (-120 * notches) as _, dwFlags: MOUSEEVENTF_WHEEL, time: 0, dwExtraInfo: 0 },
+        },
+    })
+}
+
 /// A quick click where the pointer already is (reeling).
 pub fn click() -> bool {
     let ok = left(true);

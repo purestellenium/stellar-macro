@@ -10,6 +10,8 @@
 
 mod boxes;
 mod chores;
+mod selector;
+mod shop;
 mod items;
 mod layout;
 mod ocr;
@@ -62,13 +64,14 @@ pub enum Ev {
     Lost,
     /// Back from Captain Flarg, having sold this many kinds of fish.
     Sold(u32),
-    /// An item was used (true) or couldn't be found (false).
-    Item(&'static str, bool),
     /// A queued chore was done between casts.
     Chore(Done),
 }
 
 pub use chores::{Chore, Chores, Done, MAX_POP};
+pub use items::Item;
+pub use selector::{Selected, DRIVES, RECHARGE_S};
+pub use shop::{Shot, Visit, MAX_BUY, MERCHANT_ITEMS};
 
 /// Held while something drives the mouse and keys (fishing, or a chore), so two things
 /// never click at once.
@@ -84,8 +87,6 @@ pub struct Options {
     pub sell_every: u32,
     /// The VIP gamepass walks faster: use the VIP routes.
     pub vip: bool,
-    pub strange_controller: bool,
-    pub biome_randomizer: bool,
 }
 
 /// Why fishing ended.
@@ -152,14 +153,12 @@ pub fn halted() -> bool {
 }
 
 /// Fish until stopped. Blocks; run it on its own thread.
-/// `rare` says whether a rare biome is up right now (items wait for it to end).
 /// `chores` queued by the engine are done between casts.
 pub fn run(
     win: Window,
     stop: Arc<AtomicBool>,
     chores: Chores,
     opts: Options,
-    rare: impl Fn() -> bool,
     on: impl FnMut(Ev),
 ) -> Stopped {
     let _driving = DRIVING.lock().unwrap_or_else(|e| e.into_inner());
@@ -167,7 +166,7 @@ pub fn run(
     let f3 = Arc::new(AtomicBool::new(false));
     let flag = f3.clone();
     let _stop_key = screen::hotkey(VK_STOP, move || flag.store(true, Ordering::SeqCst));
-    let mut f = Fisher::new(win, stop, f3, chores, opts, Box::new(rare), Box::new(on));
+    let mut f = Fisher::new(win, stop, f3, chores, opts, Box::new(on));
     let out = f.fish().err().unwrap_or(Stopped::ByUser);
     release();
     out
@@ -180,8 +179,12 @@ pub fn run_chore(chore: Chore) -> Result<Done, String> {
     let win = screen::roblox().ok_or("Roblox isn't open")?;
     let before = screen::foreground();
     let no = Arc::new(AtomicBool::new(false));
+    // F3 stops it, tapped or held (a hotkey, so a quick tap isn't missed between looks)
+    let f3 = Arc::new(AtomicBool::new(false));
+    let flag = f3.clone();
+    let _stop_key = screen::hotkey(VK_STOP, move || flag.store(true, Ordering::SeqCst));
     let idle: Chores = Default::default();
-    let mut f = Fisher::new(win, no.clone(), no, idle, Options::default(), Box::new(|| false), Box::new(|_| {}));
+    let mut f = Fisher::new(win, no, f3, idle, Options::default(), Box::new(|_| {}));
     let out = f.chore(chore).map_err(|e| match e {
         Stopped::Gave(why) => why,
         Stopped::ByKey => "stopped with F3".into(),
@@ -201,7 +204,6 @@ impl<'a> Fisher<'a> {
         f3: Arc<AtomicBool>,
         chores: Chores,
         opts: Options,
-        rare: Box<dyn Fn() -> bool + 'a>,
         on: Box<dyn FnMut(Ev) + 'a>,
     ) -> Self {
         Fisher {
@@ -213,8 +215,6 @@ impl<'a> Fisher<'a> {
             ocr: None,
             after_sell: false,
             since_sell: 0,
-            items: items::Timers::default(),
-            rare,
             on,
             bugged: false,
             peak: 0,
@@ -243,8 +243,6 @@ struct Fisher<'a> {
     after_sell: bool,
     /// Catches since the last sale.
     since_sell: u32,
-    items: items::Timers,
-    rare: Box<dyn Fn() -> bool + 'a>,
     on: Box<dyn FnMut(Ev) + 'a>,
     /// The prompt window sometimes sits centred, buttons higher.
     bugged: bool,
@@ -482,13 +480,18 @@ impl Fisher<'_> {
 
     /// Zoom out, press Fish, and check the line went out (retrying a few times).
     fn cast(&mut self) -> R<()> {
-        self.use_due_items()?;
+        let mut moved = false;
         loop {
             let next = self.chores.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
             let Some(chore) = next else { break };
-            self.tell(Ev::State("Doing a chore"));
+            self.tell(Ev::State(if matches!(chore, Chore::Merchant { .. }) { "Visiting the merchant" } else { "Doing a chore" }));
             let done = self.chore(chore)?;
+            // a merchant teleport leaves the fishing spot behind
+            moved |= matches!(done, Done::Merchant(_, ref v) if *v != Visit::NoTeleporter);
             self.tell(Ev::Chore(done));
+        }
+        if moved {
+            self.trip(false)?;
         }
         self.front()?;
         let zoom = if self.zoomed { ZOOM_TOPUP } else { ZOOM_FIRST };

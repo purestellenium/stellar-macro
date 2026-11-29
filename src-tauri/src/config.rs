@@ -115,11 +115,28 @@ pub struct Config {
     pub daily_rewards: bool,
     /// When a biome starts, use the potions listed for it.
     pub auto_pop: bool,
-    /// Never touch the keyboard or mouse: no fishing, rejoining, anti-AFK, daily rewards
-    /// or auto pop. Alerts still work.
+    /// Never touch the keyboard or mouse: no fishing, rejoining, anti-AFK, daily rewards,
+    /// auto pop or auto merchant. Alerts still work.
     pub clickless: bool,
+    /// When a merchant arrives, teleport to it and buy what's listed for it.
+    pub auto_merchant: bool,
+    /// Merchant name -> items to buy from them.
+    pub buy: BTreeMap<String, Vec<BuyItem>>,
+    /// Use the Biome Selector whenever it's recharged, while the biome is Normal.
+    pub biome_selector: bool,
+    /// The biome it selects (one with a Drive).
+    pub selector_biome: String,
     /// Biome (the game's upper-case name) -> potions to use when it starts.
     pub pop: BTreeMap<String, Vec<PopPotion>>,
+}
+
+const DEFAULT_SELECTOR_BIOME: &str = "STARFALL";
+
+/// An item to buy from a merchant, and how many (None = as many as possible).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BuyItem {
+    pub name: String,
+    pub amount: Option<u32>,
 }
 
 /// A potion to use when a picked biome starts, and how many.
@@ -152,6 +169,10 @@ impl Default for Config {
             daily_rewards: true,
             auto_pop: false,
             clickless: false,
+            auto_merchant: false,
+            buy: BTreeMap::new(),
+            biome_selector: false,
+            selector_biome: DEFAULT_SELECTOR_BIOME.to_string(),
             pop: BTreeMap::new(),
         }
     }
@@ -192,6 +213,18 @@ impl Config {
                 p.amount = p.amount.clamp(1, crate::fishing::MAX_POP);
             }
         }
+        self.buy.retain(|m, _| crate::merchant::merchant(m).is_some_and(|m| m.auto_buy));
+        for items in self.buy.values_mut() {
+            items.retain(|i| !i.name.trim().is_empty());
+            for i in items.iter_mut() {
+                i.name = i.name.trim().to_string();
+                i.amount = i.amount.map(|n| n.clamp(1, crate::fishing::MAX_BUY));
+            }
+        }
+        self.buy.retain(|_, items| !items.is_empty());
+        if !crate::fishing::DRIVES.iter().any(|(b, ..)| *b == self.selector_biome) {
+            self.selector_biome = DEFAULT_SELECTOR_BIOME.to_string();
+        }
         for (name, n) in default_merchants() {
             self.merchants.entry(name).or_insert(n);
         }
@@ -215,10 +248,18 @@ fn default_merchants() -> BTreeMap<String, Notify> {
 
 impl Config {
     /// Merchants being tracked (not set to Off).
+    /// Auto merchant will visit this merchant: it's on and there's something to buy.
+    pub fn buys_from(&self, merchant: &str) -> bool {
+        self.auto_merchant
+            && !self.clickless
+            && crate::merchant::merchant(merchant).is_some_and(|m| m.auto_buy)
+            && self.buy.get(merchant).is_some_and(|l| !l.is_empty())
+    }
+
     pub fn tracked_merchants(&self) -> Vec<&'static str> {
         crate::merchant::MERCHANTS
             .iter()
-            .filter(|m| self.merchants.get(m.name).is_some_and(|n| *n != Notify::Off))
+            .filter(|m| self.merchants.get(m.name).is_some_and(|n| *n != Notify::Off) || self.buys_from(m.name))
             .map(|m| m.name)
             .collect()
     }

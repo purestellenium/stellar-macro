@@ -1,9 +1,10 @@
-//! Small jobs in the game besides fishing: an anti-AFK jump, claiming daily rewards, and
-//! using potions when a biome starts. The engine queues them; while fishing they're done
+//! Small jobs in the game besides fishing: an anti-AFK jump, claiming daily rewards, using
+//! a Strange Controller or Biome Randomizer, and
+//! using potions when a biome starts, buying from a merchant, using the Biome Selector. The engine queues them; while fishing they're done
 //! between casts, otherwise straight away (see `run_chore`).
 
 use super::boxes::Ui;
-use super::{screen, vision, Fisher, R};
+use super::{screen, vision, Fisher, Item, Selected, Visit, R};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -15,6 +16,12 @@ pub enum Chore {
     Daily,
     /// Use potions: (name, how many).
     Pop(Vec<(String, u32)>),
+    /// Teleport to a merchant and buy: (item, how many; None = as many as possible).
+    Merchant { merchant: String, wanted: Vec<(String, Option<u32>)> },
+    /// Use the Biome Selector on this biome.
+    Select(String),
+    /// Use a Strange Controller or Biome Randomizer.
+    Use(Item),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +31,12 @@ pub enum Done {
     Daily(Option<bool>),
     /// Each potion and whether it was found (and so used).
     Popped(Vec<(String, u32, bool)>),
+    /// Which merchant, and how the visit went.
+    Merchant(String, Visit),
+    /// Which biome, and how using the Selector went.
+    Selected(String, Selected),
+    /// The item, and whether there was one to use.
+    Used(Item, bool),
 }
 
 pub type Chores = Arc<Mutex<VecDeque<Chore>>>;
@@ -47,6 +60,9 @@ impl Fisher<'_> {
             }
             Chore::Daily => self.claim_daily().map(Done::Daily),
             Chore::Pop(potions) => self.pop(&potions).map(Done::Popped),
+            Chore::Merchant { merchant, wanted } => self.visit_merchant(&wanted).map(|v| Done::Merchant(merchant, v)),
+            Chore::Select(biome) => self.select_biome(&biome).map(|s| Done::Selected(biome, s)),
+            Chore::Use(item) => self.use_item(item).map(|found| Done::Used(item, found)),
         }
     }
 

@@ -28,6 +28,8 @@ pub struct Merchant {
     pub arrival: &'static str,
     /// Portrait for Discord alerts, hosted with the biome thumbnails.
     pub portrait: &'static str,
+    /// Auto merchant can buy from them.
+    pub auto_buy: bool,
     addresses: &'static [&'static str],
     files: &'static [&'static str],
 }
@@ -39,6 +41,7 @@ pub const MERCHANTS: &[Merchant] = &[
         color: 0xFFD700,
         arrival: "Mari has arrived...",
         portrait: "https://purestellenium.github.io/merchant_thumb/MARI.png?v=2",
+        auto_buy: true,
         addresses: &["e19e08c3454fe2d8fac8d447434a7c16"],
         files: &["3322c570efc137a477a1e2f04bb39fe7"],
     },
@@ -48,6 +51,7 @@ pub const MERCHANTS: &[Merchant] = &[
         color: 0x9B59B6,
         arrival: "Jester has arrived!!",
         portrait: "https://purestellenium.github.io/merchant_thumb/JESTER.png?v=2",
+        auto_buy: true,
         addresses: &["7a41a0002e8294562cd0ac3048386152"],
         files: &["1fc3405b9963491cf03fd7b5f89b801b"],
     },
@@ -57,6 +61,7 @@ pub const MERCHANTS: &[Merchant] = &[
         color: 0xFF8C00,
         arrival: "Rin has arrived!!",
         portrait: "https://purestellenium.github.io/merchant_thumb/RIN.png?v=2",
+        auto_buy: false,
         addresses: &["6a3e15a8e4d909486bc445bdb8fe4996"],
         files: &["25f70ebc3654f26af69047a7d941c859"],
     },

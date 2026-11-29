@@ -40,14 +40,27 @@ struct MerchantInfo {
     name: &'static str,
     title: &'static str,
     color: String,
+    auto_buy: bool,
 }
 
 #[tauri::command]
 fn merchants() -> Vec<MerchantInfo> {
     merchant::MERCHANTS
         .iter()
-        .map(|m| MerchantInfo { name: m.name, title: m.title, color: format!("#{:06x}", m.color) })
+        .map(|m| MerchantInfo { name: m.name, title: m.title, color: format!("#{:06x}", m.color), auto_buy: m.auto_buy })
         .collect()
+}
+
+/// The biomes the Biome Selector can pick: (biome, its Drive).
+#[tauri::command]
+fn drives() -> Vec<(&'static str, &'static str)> {
+    fishing::DRIVES.iter().map(|(b, d, _)| (*b, *d)).collect()
+}
+
+/// What auto merchant can buy, as named in the shop.
+#[tauri::command]
+fn merchant_items() -> &'static [&'static str] {
+    fishing::MERCHANT_ITEMS
 }
 
 #[tauri::command]
@@ -212,7 +225,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            biomes, merchants, get_config, save_config, check_private_server, get_status, set_running, set_fishing, quit, open_routes,
+            biomes, merchants, merchant_items, drives, get_config, save_config, check_private_server, get_status, set_running, set_fishing, quit, open_routes,
             test_webhook, get_stats, open_link, updates::update_available, updates::install_update
         ])
         .build(tauri::generate_context!())

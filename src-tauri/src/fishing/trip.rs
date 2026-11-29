@@ -129,13 +129,13 @@ impl Fisher<'_> {
     // ---------------------------------------------------------------- Captain Flarg
 
     /// Where a dialogue choice is on screen (green = a reply, red = Leave), or None.
-    fn choice(&self, green: bool) -> Option<(i32, i32)> {
+    pub(super) fn choice(&self, green: bool) -> Option<(i32, i32)> {
         let (l, t, r, b) = self.ui_rect(Ui::Choices);
         let img = Self::grab((l, t, r, b))?;
         vision::choice(&img, green).map(|(x, y)| (l + x as i32, t + y as i32))
     }
 
-    fn dialogue_up(&self) -> bool {
+    pub(super) fn dialogue_up(&self) -> bool {
         self.choice(true).is_some() && self.choice(false).is_some()
     }
 
@@ -160,7 +160,7 @@ impl Fisher<'_> {
     }
 
     /// Press Leave until the dialogue is gone; `skip` clicks "Click to skip" first.
-    fn leave_dialogue(&self, skip: bool) -> R<()> {
+    pub(super) fn leave_dialogue(&self, skip: bool) -> R<()> {
         for _ in 0..TRIES {
             if !self.dialogue_up() {
                 break;

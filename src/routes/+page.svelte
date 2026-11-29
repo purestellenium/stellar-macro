@@ -52,6 +52,7 @@
   import Server from "@lucide/svelte/icons/server";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import MousePointerBan from "@lucide/svelte/icons/mouse-pointer-ban";
+  import Compass from "@lucide/svelte/icons/compass";
   import Palette from "@lucide/svelte/icons/palette";
 
   const NOTIFY: { value: Notify; label: string; Icon: Component }[] = [
@@ -72,6 +73,8 @@
     daily: Gift,
     pop: FlaskConical,
     chore: CircleAlert,
+    select: Compass,
+    item: Package,
   };
 
   // Underlined tabs; the active one in the accent.
@@ -511,7 +514,7 @@
       <!-- Items -->
       {:else if tab === "items"}
       <div class="flex min-h-0 flex-1 flex-col pt-1 text-sm">
-        <Items {status} bind:config {biomes} {save} />
+        <Items {status} bind:config {biomes} {merchants} {save} />
       </div>
 
       <!-- Settings -->

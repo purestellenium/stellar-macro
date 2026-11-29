@@ -30,8 +30,16 @@ export interface Config {
   daily_rewards: boolean;
   /** When a biome starts, use the potions listed for it. */
   auto_pop: boolean;
-  /** Never touch the keyboard or mouse: no fishing, rejoining, anti-AFK, daily rewards or auto pop. */
+  /** Never touch the keyboard or mouse: no fishing, rejoining, anti-AFK, daily rewards, auto pop or auto merchant. */
   clickless: boolean;
+  /** When a merchant arrives, teleport to it and buy what's listed for it. */
+  auto_merchant: boolean;
+  /** Merchant name -> items to buy from them. */
+  buy: Record<string, BuyItem[]>;
+  /** Use the Biome Selector whenever it's recharged, while the biome is Normal. */
+  biome_selector: boolean;
+  /** The biome it selects. */
+  selector_biome: string;
   /** Biome (upper-case game name) -> potions to use when it starts. */
   pop: Record<string, PopPotion[]>;
 }
@@ -65,9 +73,17 @@ export const POTIONS = [
 /** Most of one potion auto pop uses per biome (fishing::MAX_POP). */
 export const MAX_POP = 50;
 
+/** An item to buy from a merchant; amount null = as many as possible. */
+export interface BuyItem {
+  name: string;
+  amount: number | null;
+}
+
+export const MAX_BUY = 10000;
+
 export interface FeedItem {
   at: number;
-  kind: "macro" | "log" | "roblox" | "biome" | "aura" | "connection" | "merchant" | "fishing" | "afk" | "daily" | "pop" | "chore";
+  kind: "macro" | "log" | "roblox" | "biome" | "aura" | "connection" | "merchant" | "fishing" | "afk" | "daily" | "pop" | "chore" | "select" | "item";
   text: string;
 }
 
@@ -110,10 +126,16 @@ export interface MerchantInfo {
   name: string;
   title: string;
   color: string;
+  /** Auto merchant can buy from them. */
+  auto_buy: boolean;
 }
 
 export const api = {
   merchants: () => invoke<MerchantInfo[]>("merchants"),
+  /** What auto merchant can buy, as named in the shop. */
+  merchantItems: () => invoke<string[]>("merchant_items"),
+  /** The biomes the Biome Selector can pick, with their Drives. */
+  drives: () => invoke<[string, string][]>("drives"),
   biomes: () => invoke<BiomeInfo[]>("biomes"),
   getConfig: () => invoke<Config>("get_config"),
   saveConfig: (config: Config) => invoke<Config>("save_config", { config }),

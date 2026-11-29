@@ -1,13 +1,13 @@
-//! Using items from the Inventory while fishing: Strange Controller and Biome
-//! Randomizer. Open the Inventory, type the name in its search bar, check the first
-//! result is that item (by reading its name), Use it, close the Inventory.
+//! Using items from the Inventory: Strange Controller and Biome Randomizer. Open the
+//! Inventory, type the name in its search bar, check the first result is there, Use it,
+//! close the Inventory.
 //!
-//! Each runs on its own timer, between casts, and waits while a rare biome is up so a
-//! Biome Randomizer never throws one away.
+//! The engine runs each on its own timer as a chore (between casts while fishing), and
+//! holds them while a rare biome is up so a Biome Randomizer never throws one away.
 
 use super::boxes::Ui;
 use super::{screen, vision, Ev, Fisher, R};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
@@ -17,6 +17,11 @@ pub enum Item {
 
 impl Item {
     pub const ALL: [Item; 2] = [Item::StrangeController, Item::BiomeRandomizer];
+
+    /// Its place in `ALL`.
+    pub fn index(self) -> usize {
+        self as usize
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -52,44 +57,7 @@ fn exact_search(name: &str) -> String {
     s
 }
 
-/// When each item was last used (or last looked for and not found).
-#[derive(Default)]
-pub struct Timers {
-    last: [Option<Instant>; 2],
-}
-
-impl Timers {
-    fn slot(item: Item) -> usize {
-        item as usize
-    }
-
-    pub fn due(&self, item: Item) -> bool {
-        self.last[Self::slot(item)].is_none_or(|t| t.elapsed() >= item.every())
-    }
-
-    pub fn done(&mut self, item: Item) {
-        self.last[Self::slot(item)] = Some(Instant::now());
-    }
-}
-
 impl Fisher<'_> {
-    /// Use whichever turned-on items are due. Called between casts, line in.
-    pub(super) fn use_due_items(&mut self) -> R<()> {
-        for item in Item::ALL {
-            let on = match item {
-                Item::StrangeController => self.opts.strange_controller,
-                Item::BiomeRandomizer => self.opts.biome_randomizer,
-            };
-            if !on || !self.items.due(item) || (self.rare)() {
-                continue;
-            }
-            self.items.done(item); // found or not, look again next cooldown
-            let used = self.use_item(item)?;
-            self.tell(Ev::Item(item.name(), used));
-        }
-        Ok(())
-    }
-
     /// After an exact search, the first slot holds the item or nothing, and the second is
     /// always empty. So: does the first slot look different from the empty second one?
     fn first_slot_filled(&self) -> bool {
@@ -123,7 +91,7 @@ impl Fisher<'_> {
     }
 
     /// Search the Inventory for `item` and Use it. False if it wasn't found.
-    fn use_item(&mut self, item: Item) -> R<bool> {
+    pub(super) fn use_item(&mut self, item: Item) -> R<bool> {
         self.tell(Ev::State("Using an item"));
         self.open_items()?;
         let found = self.search(item.name())?;
@@ -146,14 +114,5 @@ mod tests {
         assert_eq!(exact_search(Item::BiomeRandomizer.name()), "^biome randomizer$");
         assert_eq!(exact_search("Fortune Potion I"), "^fortune potion i$");
         assert_eq!(exact_search("Pump King's Blood"), "^pump king's blood$");
-    }
-
-    #[test]
-    fn timers_wait_out_the_cooldown() {
-        let mut t = Timers::default();
-        assert!(t.due(Item::StrangeController) && t.due(Item::BiomeRandomizer));
-        t.done(Item::StrangeController);
-        assert!(!t.due(Item::StrangeController));
-        assert!(t.due(Item::BiomeRandomizer));
     }
 }

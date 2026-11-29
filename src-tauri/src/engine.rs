@@ -24,6 +24,17 @@ const MERCHANT_EVERY: Duration = Duration::from_secs(2);
 const MERCHANT_REPEAT: Duration = Duration::from_secs(600);
 /// Merchants leave this long after they arrive.
 const MERCHANT_STAYS_S: u64 = 180;
+/// An arrival alert held for auto merchant's visit goes out plain after this long without one.
+const ARRIVAL_HOLD: Duration = Duration::from_secs(90);
+
+/// A merchant's arrival alert, held till auto merchant has looked at their shop.
+pub struct HeldArrival {
+    name: &'static str,
+    notify: Notify,
+    /// Unix seconds they arrived.
+    at: u64,
+    since: Instant,
+}
 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,6 +158,12 @@ pub struct Shared {
     /// Jobs in the game (jump, daily rewards, potions), done by fishing between casts or by
     /// `watch_chores`.
     pub chores: fishing::Chores,
+    /// When to try the Biome Selector next (None: as soon as it can).
+    pub next_select: Option<Instant>,
+    /// When to use each item next, in `Item::ALL` order (None: as soon as it can).
+    pub next_item: [Option<Instant>; 2],
+    /// A merchant's arrival alert waiting for auto merchant's screenshot and stock.
+    pub held_arrival: Option<HeldArrival>,
 }
 
 pub struct Engine {
@@ -182,7 +199,7 @@ const HOLD_ITEMS_IN: &[&str] = &["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGUL
 impl Engine {
     pub fn new(config: Config) -> Self {
         Self {
-            shared: Arc::new(Mutex::new(Shared { config, status: Status::default(), rejoin: None, rejoining: false, started_once: false, chores: Default::default() })),
+            shared: Arc::new(Mutex::new(Shared { config, status: Status::default(), rejoin: None, rejoining: false, started_once: false, chores: Default::default(), next_select: None, next_item: [None; 2], held_arrival: None })),
             webhooks: Arc::new(Webhooks::start()),
             fishing_stop: Mutex::new(None),
         }
@@ -217,8 +234,6 @@ impl Engine {
                 sell: c.fish_sell,
                 sell_every: if c.fish_sell_full { 0 } else { c.fish_sell_every.max(1) },
                 vip: c.fish_vip,
-                strange_controller: c.strange_controller,
-                biome_randomizer: c.biome_randomizer,
             }
         };
         let stop = Arc::new(AtomicBool::new(false));
@@ -280,27 +295,10 @@ impl Engine {
                                 send(&mut s, &webhooks, post, Notify::Message);
                             }
                         }
-                        fishing::Ev::Item(name, used) => {
-                            let line = if used {
-                                format!("Used a {name}")
-                            } else {
-                                format!("Couldn't use a {name} (none left, or the search failed)")
-                            };
-                            s.feed("fishing", line.clone());
-                            if config::valid_webhook(&s.config.webhook_url) {
-                                let colour = if used { webhook::AURA } else { webhook::INFO };
-                                let post = Post::new(&s.config.webhook_url, "Item", line, colour).small();
-                                send(&mut s, &webhooks, post, Notify::Message);
-                            }
-                        }
                     }
                     let _ = app.emit("status", &s.status);
                 };
-                let rare = || {
-                    let s = shared.lock().unwrap();
-                    s.status.biome.as_deref().is_some_and(|b| HOLD_ITEMS_IN.contains(&b))
-                };
-                let why = fishing::run(win, stop, chores, opts, rare, tell);
+                let why = fishing::run(win, stop, chores, opts, tell);
                 let mut s = shared.lock().unwrap();
                 let f = &mut s.status.fishing;
                 let started = f.started_at;
@@ -719,20 +717,44 @@ pub fn watch_merchants(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app:
             last_seen.insert(m.name, Instant::now());
             let now = now_ms() / 1000;
             s.feed("merchant", format!("Merchant arrived: {}", m.title));
+            // auto merchant, whatever the alert is set to
+            let visit = (s.status.running || s.status.fishing.on) && s.config.buys_from(m.name);
+            if visit {
+                let wanted = s.config.buy[m.name].iter().map(|i| (i.name.clone(), i.amount)).collect();
+                queue(&s.chores, fishing::Chore::Merchant { merchant: m.name.to_string(), wanted });
+            }
             let n = s.config.merchants.get(m.name).copied().unwrap_or(Notify::Message);
             if s.status.running && n != Notify::Off {
-                let post = Post::new(&s.config.webhook_url, "", m.arrival, m.color)
-                    .thumbnail(Some(m.portrait.to_string()))
-                    .line(format!("Leaves **<t:{}:R>**", now + MERCHANT_STAYS_S))
-                    .join("Join server", &s.config.private_server);
-                send(&mut s, &webhooks, post, n);
+                if visit {
+                    // sent once the visit has a screenshot and the stock (see merchant_done)
+                    s.held_arrival = Some(HeldArrival { name: m.name, notify: n, at: now, since: Instant::now() });
+                } else {
+                    let post = arrival_post(&s, m, now);
+                    send(&mut s, &webhooks, post, n);
+                }
             }
             changed = true;
+        }
+        // a held arrival whose visit never reported (paused, or fishing waiting on a bite)
+        if s.held_arrival.as_ref().is_some_and(|h| h.since.elapsed() > ARRIVAL_HOLD)
+            && let Some(h) = s.held_arrival.take()
+            && let Some(m) = merchant::merchant(h.name)
+        {
+            let post = arrival_post(&s, m, h.at);
+            send(&mut s, &webhooks, post, h.notify);
         }
         if changed {
             let _ = app.emit("status", &s.status);
         }
     }
+}
+
+/// "Mari has arrived...", when they leave, and a Join button.
+fn arrival_post(s: &Shared, m: &merchant::Merchant, at: u64) -> Post {
+    Post::new(&s.config.webhook_url, "", m.arrival, m.color)
+        .thumbnail(Some(m.portrait.to_string()))
+        .line(format!("Leaves **<t:{}:R>**", at + MERCHANT_STAYS_S))
+        .join("Join server", &s.config.private_server)
 }
 
 fn send(s: &mut Shared, webhooks: &Webhooks, post: Post, notify: Notify) {
@@ -803,9 +825,114 @@ fn chore_done(s: &mut Shared, webhooks: &Webhooks, done: fishing::Done) {
                 send(s, webhooks, post, Notify::Message);
             }
         }
+        fishing::Done::Merchant(name, visit) => merchant_done(s, webhooks, &name, visit),
+        fishing::Done::Used(item, used) => {
+            let i = item.index();
+            // found or not, look again after the cooldown
+            s.next_item[i] = Some(Instant::now() + item.every());
+            let name = item.name();
+            let line = if used { format!("Used a {name}") } else { format!("Couldn't use a {name} (none left, or the search failed)") };
+            s.feed("item", line.clone());
+            if hook {
+                let colour = if used { webhook::AURA } else { webhook::INFO };
+                send(s, webhooks, Post::new(&url, "Item", line, colour).small(), Notify::Message);
+            }
+        }
+        fishing::Done::Selected(biome, result) => {
+            let pretty = webhook::pretty_biome(&biome);
+            let (wait, line) = match result {
+                fishing::Selected::Used => (fishing::RECHARGE_S + 30, format!("Used the Biome Selector: {pretty}")),
+                fishing::Selected::Recharging(left) => (left + 30, String::new()),
+                fishing::Selected::NoSelector => (SELECT_RETRY_S, "No Biome Selector in the Inventory".into()),
+                fishing::Selected::NoWindow => (SELECT_RETRY_S, "The Biome Selector's window didn't open".into()),
+                fishing::Selected::Unstable => (SELECT_RETRY_S, "The Biome Selector is unstable right now".into()),
+                fishing::Selected::NoDrive => (SELECT_RETRY_S, format!("Couldn't find the Drive for {pretty}")),
+                fishing::Selected::Refused => (SELECT_RETRY_S, "The Biome Selector didn't take".into()),
+            };
+            s.next_select = Some(Instant::now() + Duration::from_secs(wait));
+            if !line.is_empty() {
+                s.feed("select", line);
+            }
+            if result == fishing::Selected::Used && hook {
+                let color = config::biome(&biome).map(|b| b.color).unwrap_or(config::UNKNOWN_COLOR);
+                let post = Post::new(&url, "Biome Selector", format!("Selected {pretty}"), color)
+                    .thumbnail(config::thumbnail(&biome))
+                    .small();
+                send(s, webhooks, post, Notify::Message);
+            }
+        }
     }
 }
 
+/// How an auto merchant visit went, to the feed and Discord.
+fn merchant_done(s: &mut Shared, webhooks: &Webhooks, name: &str, visit: fishing::Visit) {
+    let url = s.config.webhook_url.clone();
+    let hook = config::valid_webhook(&url);
+    let m = merchant::merchant(name);
+    let color = m.map_or(webhook::INFO, |m| m.color);
+    let amount = |n: Option<u32>| n.map_or("max".to_string(), |n| format!("x{n}"));
+    // the arrival alert held for this visit: the visit's news goes out in it
+    let held = s.held_arrival.take_if(|h| h.name == name);
+    let arrival = |s: &Shared| match (&held, m) {
+        (Some(h), Some(m)) => Some(arrival_post(s, m, h.at)),
+        _ => None,
+    };
+    let post = match visit {
+        fishing::Visit::NoTeleporter => {
+            s.feed("merchant", format!("Couldn't visit {name}: no Merchant Teleporter in the Inventory"));
+            match arrival(s) {
+                Some(p) => p.field("Auto merchant", "Couldn't visit: no Merchant Teleporter in the Inventory"),
+                None => Post::new(&url, "Auto merchant", format!("Couldn't visit {name}"), webhook::BAD)
+                    .description("No Merchant Teleporter in the Inventory.")
+                    .small(),
+            }
+        }
+        fishing::Visit::NoShop => {
+            s.feed("merchant", format!("Teleported to {name}, but their shop didn't open"));
+            match arrival(s) {
+                Some(p) => p.field("Auto merchant", "Teleported, but the shop didn't open"),
+                None => Post::new(&url, "Auto merchant", format!("{name}'s shop didn't open"), webhook::BAD)
+                    .description("The teleport may have missed, or they'd already left.")
+                    .small(),
+            }
+        }
+        fishing::Visit::Shopped { stock, bought, shot } => {
+            let list: Vec<String> = bought.iter().map(|(item, n)| format!("{item} {}", amount(*n))).collect();
+            s.feed(
+                "merchant",
+                if list.is_empty() {
+                    format!("{name} had nothing on your list")
+                } else {
+                    format!("Bought from {name}: {}", list.join(", "))
+                },
+            );
+            let in_stock = if stock.is_empty() { "couldn't read the shop".to_string() } else { stock.join("\n") };
+            let bought_text = if list.is_empty() { "nothing on your list".to_string() } else { list.join("\n") };
+            let mut post = match arrival(s) {
+                Some(p) => p,
+                None => Post::new(
+                    &url,
+                    "Auto merchant",
+                    if list.is_empty() { format!("Nothing to buy from {name}") } else { format!("Bought from {name}") },
+                    color,
+                )
+                .thumbnail(m.map(|m| m.portrait.to_string())),
+            };
+            post = post.field("In stock", in_stock).field("Bought", bought_text);
+            if let Some(fishing::Shot(jpeg)) = shot {
+                post = post.image("shop.jpg", jpeg);
+            }
+            post
+        }
+    };
+    let notify = held.map_or(Notify::Message, |h| h.notify);
+    if hook {
+        send(s, webhooks, post, notify);
+    }
+}
+
+/// After the Biome Selector fails, try again this much later.
+const SELECT_RETRY_S: u64 = 10 * 60;
 const AFK_EVERY: Duration = Duration::from_secs(10 * 60);
 /// After joining a server, the daily rewards window shows up a little later.
 const DAILY_AFTER_JOIN: Duration = Duration::from_secs(90);
@@ -820,7 +947,7 @@ pub fn watch_chores(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app: Ap
     loop {
         std::thread::sleep(Duration::from_secs(1));
         let (chores, fishing) = {
-            let s = shared.lock().unwrap();
+            let mut s = shared.lock().unwrap();
             let fishing = s.status.fishing.on;
             let active = (s.status.running || fishing) && !s.rejoining && !s.config.clickless;
             let now = Instant::now();
@@ -857,6 +984,25 @@ pub fn watch_chores(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app: Ap
                 if after_join {
                     joined = None;
                 }
+            }
+            // Strange Controller, Biome Randomizer: on their cooldowns, held while a rare biome is up
+            let rare = s.status.biome.as_deref().is_some_and(|b| HOLD_ITEMS_IN.contains(&b));
+            for item in fishing::Item::ALL {
+                let on = match item {
+                    fishing::Item::StrangeController => s.config.strange_controller,
+                    fishing::Item::BiomeRandomizer => s.config.biome_randomizer,
+                };
+                let i = item.index();
+                if on && active && !rare && s.next_item[i].is_none_or(|t| now >= t) {
+                    queue(&s.chores, fishing::Chore::Use(item));
+                    s.next_item[i] = Some(now + Duration::from_secs(SELECT_RETRY_S)); // till it reports back
+                }
+            }
+            // Biome Selector: when it's due, only from Normal so it never replaces a biome
+            let normal = s.status.biome.as_deref().is_some_and(|b| b.eq_ignore_ascii_case("NORMAL"));
+            if s.config.biome_selector && active && normal && s.next_select.is_none_or(|t| now >= t) {
+                queue(&s.chores, fishing::Chore::Select(s.config.selector_biome.clone()));
+                s.next_select = Some(now + Duration::from_secs(SELECT_RETRY_S)); // till it reports back
             }
             (s.chores.clone(), fishing)
         };

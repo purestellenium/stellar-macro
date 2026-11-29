@@ -14,7 +14,11 @@ whatever your resolution or window size.
 - Glitched, Dreamspace and Cyberspace always ping @everyone, with a screenshot of the game
 - Merchant alerts for every visit from Mari, Jester and Rin
 - Live status: current biome, aura and connection, with an activity feed and session biome counts
+- Auto fishing, selling to Captain Flarg when the bag is full
 - Auto pop: uses chosen potions when a chosen biome starts
+- Auto merchant: teleports to Mari or Jester and buys what's on your list, with a screenshot of their shop
+- Biome Selector, Strange Controller and Biome Randomizer, used whenever they're off cooldown
+- Clickless mode: never touches your keyboard or mouse, and alerts still work
 - Anti-AFK jumps and daily reward claiming
 - Updates itself from GitHub Releases
 
