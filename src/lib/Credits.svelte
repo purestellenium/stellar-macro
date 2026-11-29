@@ -5,7 +5,7 @@
 
   const REPO = "https://github.com/purestellenium/stellar-macro";
   const MMACRO = "https://github.com/ManasAarohi1/MMacro";
-  const MANAS = "https://discord.gg/f6hbuPeUNN";
+  const MANAS = "https://discord.gg/oppression";
 </script>
 
 {#snippet link(url: string, text: string)}

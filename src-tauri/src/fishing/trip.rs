@@ -22,7 +22,7 @@ const SALE_LOOKS: u32 = 15;
 
 impl Fisher<'_> {
     pub(super) fn ui_rect(&self, ui: Ui) -> (i32, i32, i32, i32) {
-        let (l, t, r, b) = layout::ui_box(ui, self.win.w, self.win.h);
+        let (l, t, r, b) = layout::ui_box_scaled(ui, self.win.w, self.win.h, self.win.dpi_scale());
         (self.win.x + l, self.win.y + t, self.win.x + r, self.win.y + b)
     }
 
@@ -67,7 +67,10 @@ impl Fisher<'_> {
     /// every time. False if it never opened or never shut.
     fn align_camera(&self) -> R<bool> {
         let mut opened = false;
-        for _ in 0..TRIES {
+        for go in 0..TRIES {
+            if go > 0 {
+                self.press_chat()?; // chat can cover the Collection button too (the last go shows it again)
+            }
             self.ui_click(Ui::Collection, 0.0)?;
             if self.until(1.0, || self.collection_open())? {
                 opened = true;
@@ -81,7 +84,7 @@ impl Fisher<'_> {
         }
         for go in 0..TRIES {
             if go > 0 {
-                self.press_chat()?; // chat can cover the close button: hide it
+                self.press_chat()?; // chat can cover the close button: toggle it
             }
             self.ui_click(Ui::CollectionExit, 0.0)?;
             if self.until(0.6, || !self.collection_open())? {
@@ -91,10 +94,12 @@ impl Fisher<'_> {
         Ok(false)
     }
 
-    /// Toggle Roblox's chat window (its button in the top bar; a fixed spot, not scaled).
+    /// Toggle Roblox's chat window: its button in the top bar, which doesn't change with the
+    /// window size but does grow with Windows' display scaling.
     fn press_chat(&self) -> R<()> {
-        const CHAT_BUTTON: (i32, i32) = (138, 34);
-        self.click_at(self.win.x + CHAT_BUTTON.0, self.win.y + CHAT_BUTTON.1, 0.3)
+        const CHAT_BUTTON: (f64, f64) = (138.0, 34.0); // at 100%
+        let s = self.win.dpi_scale();
+        self.click_at(self.win.x + (CHAT_BUTTON.0 * s) as i32, self.win.y + (CHAT_BUTTON.1 * s) as i32, 0.3)
     }
 
     /// Walk a route. Every key is let go at the end, stopped or not.

@@ -83,6 +83,28 @@ pub fn ui_box(ui: Ui, cw: i32, ch: i32) -> Rect {
     ((l * kx).round() as i32, (t * ky).round() as i32, ((l + w) * kx).round() as i32, ((t + h) * ky).round() as i32)
 }
 
+/// Under Windows display scaling Roblox lays its interface out for the client size divided
+/// by the scale, then draws it that much bigger (at 125%, a 1920x1080 window gets the
+/// 1536x864 layout, 1.25 times as big). So: look the box up at the smaller size, scale it up.
+fn at_scale(cw: i32, ch: i32, scale: f64, lookup: impl Fn(i32, i32) -> Rect) -> Rect {
+    if (scale - 1.0).abs() < 0.01 {
+        return lookup(cw, ch);
+    }
+    let (l, t, r, b) = lookup((cw as f64 / scale).round() as i32, (ch as f64 / scale).round() as i32);
+    let up = |v: i32| (v as f64 * scale).round() as i32;
+    (up(l), up(t), up(r), up(b))
+}
+
+/// `part_box` for a window at this Windows display scale.
+pub fn part_box_scaled(part: Part, cw: i32, ch: i32, scale: f64) -> Rect {
+    at_scale(cw, ch, scale, |w, h| part_box(part, w, h))
+}
+
+/// `ui_box` for a window at this Windows display scale.
+pub fn ui_box_scaled(ui: Ui, cw: i32, ch: i32, scale: f64) -> Rect {
+    at_scale(cw, ch, scale, |w, h| ui_box(ui, w, h))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,5 +152,15 @@ mod tests {
     fn result_window_stays_centred() {
         let (l, _, r, _) = part_box(Part::ResultHeader, 1700, 956);
         assert!(((l + r) / 2 - 850).abs() <= 4);
+    }
+
+    #[test]
+    fn display_scaling_uses_the_smaller_layout_drawn_bigger() {
+        // measured from a 1920x1080 screenshot at 125%: the reel bar and the catch bar
+        let near = |a: Rect, b: Rect| (a.0 - b.0).abs() <= 2 && (a.1 - b.1).abs() <= 2 && (a.2 - b.2).abs() <= 2 && (a.3 - b.3).abs() <= 2;
+        assert!(near(part_box_scaled(Part::Bar, 1920, 1080, 1.25), (733, 750, 1186, 774)));
+        assert!(near(part_box_scaled(Part::CatchBar, 1920, 1080, 1.25), (758, 798, 1161, 813)));
+        // 100%: unchanged
+        assert_eq!(part_box_scaled(Part::Bar, 1920, 1080, 1.0), part_box(Part::Bar, 1920, 1080));
     }
 }

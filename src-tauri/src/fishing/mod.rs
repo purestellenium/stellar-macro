@@ -128,7 +128,7 @@ pub fn press_play() -> bool {
     if !win.focus() {
         return false;
     }
-    let (l, t, r, b) = layout::ui_box(boxes::Ui::Play, win.w, win.h);
+    let (l, t, r, b) = layout::ui_box_scaled(boxes::Ui::Play, win.w, win.h, win.dpi_scale());
     screen::glide_click(win.x + (l + r) / 2, win.y + (t + b) / 2)
 }
 
@@ -136,6 +136,19 @@ pub fn press_play() -> bool {
 pub fn release() {
     screen::key(VK_O, false);
     screen::left(false);
+}
+
+/// Pausing the macro: stop everything that drives the mouse or keyboard (fishing, chores,
+/// rejoining) at its next look, and let go of anything held. `false` allows it again.
+pub fn halt_all(on: bool) {
+    screen::set_halted(on);
+    if on {
+        release();
+    }
+}
+
+pub fn halted() -> bool {
+    screen::halted()
 }
 
 /// Fish until stopped. Blocks; run it on its own thread.
@@ -171,7 +184,8 @@ pub fn run_chore(chore: Chore) -> Result<Done, String> {
     let mut f = Fisher::new(win, no.clone(), no, idle, Options::default(), Box::new(|| false), Box::new(|_| {}));
     let out = f.chore(chore).map_err(|e| match e {
         Stopped::Gave(why) => why,
-        _ => "stopped with F3".into(),
+        Stopped::ByKey => "stopped with F3".into(),
+        Stopped::ByUser => "the macro was paused".into(),
     });
     release();
     if before != win.hwnd {
@@ -248,6 +262,9 @@ impl Fisher<'_> {
     // ---------------------------------------------------------------- control
 
     fn halt(&self) -> R<()> {
+        if screen::halted() {
+            return Err(Stopped::ByUser); // the macro was paused
+        }
         // the hotkey, or F3 held if another app has the hotkey
         if self.f3.load(Ordering::SeqCst) || screen::held(VK_STOP) {
             self.stop.store(true, Ordering::SeqCst);
@@ -308,13 +325,13 @@ impl Fisher<'_> {
         if !on {
             return 0;
         }
-        let (_, t, _, b) = layout::part_box(Part::PromptRoot, self.win.w, self.win.h);
+        let (_, t, _, b) = layout::part_box_scaled(Part::PromptRoot, self.win.w, self.win.h, self.win.dpi_scale());
         self.win.h / 2 - (t + b) / 2
     }
 
     /// A part's box on screen; `on` = in the centred spot (the catch window never moves).
     fn rect_at(&self, part: Part, on: bool) -> (i32, i32, i32, i32) {
-        let (l, t, r, b) = layout::part_box(part, self.win.w, self.win.h);
+        let (l, t, r, b) = layout::part_box_scaled(part, self.win.w, self.win.h, self.win.dpi_scale());
         let dy = if part.in_result() { 0 } else { self.shift(on) };
         (self.win.x + l, self.win.y + t + dy, self.win.x + r, self.win.y + b + dy)
     }

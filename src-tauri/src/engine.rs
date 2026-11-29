@@ -209,6 +209,7 @@ impl Engine {
         if self.shared.lock().unwrap().config.clickless {
             return Err("Clickless mode is on. Turn it off to fish.".into());
         }
+        fishing::halt_all(false);
         let win = fishing::screen::roblox().ok_or("Open Roblox first (and don't minimise it).")?;
         let opts = {
             let c = &self.shared.lock().unwrap().config;
@@ -374,12 +375,20 @@ impl Engine {
             let url = s.config.webhook_url.clone();
             let valid = config::valid_webhook(&url);
             if on {
+                fishing::halt_all(false);
                 s.started_once = true;
                 s.status.started_at = Some(now_ms());
                 s.status.biome_counts.clear();
                 s.status.alerts_sent = 0;
                 s.feed("macro", "Started");
             } else {
+                // stop every mouse and keyboard action now: fishing, chores, a rejoin
+                fishing::halt_all(true);
+                if let Some(stop) = self.fishing_stop.lock().unwrap().take() {
+                    stop.store(true, Ordering::SeqCst);
+                }
+                s.chores.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                s.rejoin = None;
                 s.status.started_at = None;
                 s.feed("macro", "Paused");
             }
@@ -573,6 +582,7 @@ pub fn watch_rejoin(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app: Ap
                     send(&mut s, &webhooks, post, Notify::Message);
                 }
             }
+            Err(e) if e == "paused" => s.feed("connection", "Rejoin stopped: the macro was paused"),
             Err(e) => {
                 s.feed("connection", format!("Rejoin failed: {e}"));
                 s.rejoin = Some((why, fish)); // try again (the limit above stops a loop)
@@ -591,14 +601,18 @@ pub fn watch_rejoin(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app: Ap
 /// Close Roblox, open the server, press Play, and wait till it's playable.
 fn rejoin_now(shared: &Arc<Mutex<Shared>>, link: &str) -> Result<(), String> {
     let wait_fishing = Instant::now();
+    let paused = || if fishing::halted() { Err("paused".to_string()) } else { Ok(()) };
     while shared.lock().unwrap().status.fishing.on && wait_fishing.elapsed() < Duration::from_secs(15) {
         std::thread::sleep(Duration::from_millis(200)); // let fishing let go of the mouse
     }
+    paused()?;
     let old_log = shared.lock().unwrap().status.log_file.clone();
     if !crate::rejoin::close_roblox() {
         return Err("Roblox wouldn't close".into());
     }
+    paused()?;
     std::thread::sleep(Duration::from_secs(2));
+    paused()?;
     crate::rejoin::open(link)?;
     // the new game's log means it's joining
     let start = Instant::now();
@@ -608,6 +622,7 @@ fn rejoin_now(shared: &Arc<Mutex<Shared>>, link: &str) -> Result<(), String> {
             break;
         }
         drop(s);
+        paused()?;
         if start.elapsed() > JOIN_WAIT {
             return Err("the game didn't open".into());
         }
@@ -621,6 +636,7 @@ fn rejoin_now(shared: &Arc<Mutex<Shared>>, link: &str) -> Result<(), String> {
             let s = shared.lock().unwrap();
             (s.status.in_menu, s.status.disconnected && s.status.log_file != old_log)
         };
+        paused()?;
         if lost && start.elapsed() > Duration::from_secs(20) {
             return Err("disconnected again while joining".into());
         }

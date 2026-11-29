@@ -2,7 +2,7 @@
 //! from the screen, move and click the mouse, and press keys.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use std::time::Duration;
@@ -128,6 +128,13 @@ impl Window {
             std::thread::sleep(Duration::from_millis(120));
         }
         self.in_front()
+    }
+
+    /// Windows' display scale for the window (1.25 at 125%). Roblox's top bar grows with it;
+    /// the game's own interface scales with the window size instead.
+    pub fn dpi_scale(&self) -> f64 {
+        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd) };
+        if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 }
     }
 }
 
@@ -277,7 +284,22 @@ fn to_abs(x: i32, y: i32) -> (i32, i32) {
 
 const ABS: u32 = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
 
+/// Set while the macro is paused: no key or button goes down and the pointer doesn't move.
+/// Letting go still works, so nothing is left held.
+static HALTED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_halted(on: bool) {
+    HALTED.store(on, Ordering::SeqCst);
+}
+
+pub fn halted() -> bool {
+    HALTED.load(Ordering::SeqCst)
+}
+
 fn jump(x: i32, y: i32) -> bool {
+    if halted() {
+        return false;
+    }
     let (ax, ay) = to_abs(x, y);
     mouse(ABS, ax, ay)
 }
@@ -342,6 +364,9 @@ pub fn glide(x: i32, y: i32) -> bool {
     let step = GLIDE_S / steps.len() as f64;
     let mut ok = true;
     for (i, (px, py)) in steps.iter().enumerate() {
+        if halted() {
+            return false; // stop where it is
+        }
         ok &= jump(px.round() as i32, py.round() as i32);
         let wait = if i + 1 == steps.len() { SETTLE_S } else { step * uniform(0.8, 1.2) };
         std::thread::sleep(Duration::from_secs_f64(wait));
@@ -353,6 +378,9 @@ pub fn glide(x: i32, y: i32) -> bool {
 pub fn left(down: bool) -> bool {
     if !down {
         return mouse(MOUSEEVENTF_LEFTUP, 0, 0);
+    }
+    if halted() {
+        return false;
     }
     let (x, y) = cursor();
     let (ax, ay) = to_abs(x, y);
@@ -418,6 +446,9 @@ pub fn key(vk: u16, down: bool) -> bool {
 
 /// Key down/up by scan code (physical position).
 pub fn scan_key(scan: u16, down: bool) -> bool {
+    if down && halted() {
+        return false;
+    }
     let flags = KEYEVENTF_SCANCODE | if down { 0 } else { KEYEVENTF_KEYUP };
     send(INPUT {
         r#type: INPUT_KEYBOARD,
