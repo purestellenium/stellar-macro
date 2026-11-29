@@ -1,3 +1,4 @@
+mod clock;
 mod config;
 mod engine;
 mod fishing;
@@ -5,6 +6,8 @@ mod logs;
 mod merchant;
 mod parse;
 mod rejoin;
+mod stats;
+mod updates;
 mod webhook;
 
 use config::Config;
@@ -76,6 +79,11 @@ fn check_private_server(url: String) -> Option<String> {
 }
 
 #[tauri::command]
+fn get_stats() -> stats::Stats {
+    stats::get()
+}
+
+#[tauri::command]
 fn get_status(engine: State<Engine>) -> Status {
     engine.snapshot()
 }
@@ -134,6 +142,8 @@ pub fn run() {
     let webhooks = engine.webhooks.clone();
     tauri::Builder::default()
         .manage(engine)
+        .manage(updates::Available::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             let handle = app.handle().clone();
             // The window starts hidden and the page shows it once drawn (no blank flash).
@@ -166,6 +176,11 @@ pub fn run() {
             .flatten()
             .collect();
             app.manage(HotKeys(keys));
+            let (s3, w3, h3) = (shared.clone(), webhooks.clone(), handle.clone());
+            std::thread::Builder::new()
+                .name("chores".into())
+                .spawn(move || engine::watch_chores(s3, w3, h3))?;
+            updates::spawn(handle.clone());
             let (s2, w2, h2) = (shared.clone(), webhooks.clone(), handle.clone());
             std::thread::Builder::new()
                 .name("rejoin".into())
@@ -177,7 +192,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             biomes, merchants, get_config, save_config, check_private_server, get_status, set_running, set_fishing, quit, open_routes,
-            test_webhook
+            test_webhook, get_stats, updates::update_available, updates::install_update
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

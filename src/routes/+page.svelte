@@ -14,6 +14,11 @@
   import * as ToggleGroup from "$lib/components/ui/toggle-group";
   import Wizard from "$lib/Wizard.svelte";
   import Items from "$lib/Items.svelte";
+  import Footprints from "@lucide/svelte/icons/footprints";
+  import Gift from "@lucide/svelte/icons/gift";
+  import FlaskConical from "@lucide/svelte/icons/flask-conical";
+  import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import Download from "@lucide/svelte/icons/download";
   import * as Dialog from "$lib/components/ui/dialog";
   import Bell from "@lucide/svelte/icons/bell";
   import Package from "@lucide/svelte/icons/package";
@@ -60,6 +65,10 @@
     connection: Wifi,
     merchant: Store,
     fishing: Fish,
+    afk: Footprints,
+    daily: Gift,
+    pop: FlaskConical,
+    chore: CircleAlert,
   };
 
   // Underlined tabs; the active one in the accent.
@@ -85,6 +94,20 @@
   }
   let reducedMotion = $state(reduced());
   let error = $state("");
+  // a newer version on GitHub, if the updater found one
+  let update = $state<string | null>(null);
+  let updating = $state(false);
+
+  async function installUpdate() {
+    updating = true;
+    error = "";
+    try {
+      await api.installUpdate(); // closes and restarts the app when it works
+    } catch (e) {
+      error = String(e);
+      updating = false;
+    }
+  }
   let testState = $state<"" | "sending" | "ok" | string>("");
   let now = $state(Date.now());
 
@@ -127,7 +150,10 @@
 
   onMount(() => {
     let unlisten: (() => void) | undefined;
+    let unlistenUpdate: (() => void) | undefined;
     (async () => {
+      api.updateAvailable().then((v) => (update = v));
+      unlistenUpdate = await api.onUpdate((v) => (update = v));
       [biomes, merchants, config, status] = await Promise.all([
         api.biomes(),
         api.merchants(),
@@ -143,6 +169,7 @@
     const timer = setInterval(() => (now = Date.now()), 1000);
     return () => {
       unlisten?.();
+      unlistenUpdate?.();
       clearInterval(timer);
     };
   });
@@ -283,12 +310,20 @@
     <header class="flex items-center gap-2 px-4 pt-3.5 pb-2.5">
       <img src="/icon.png" alt="" class="size-5" />
       <span class="text-sm font-semibold">stellar <span class="text-primary">macro</span></span>
-      {#if status}
-        <Badge variant="secondary" class="ml-auto gap-1.5 font-normal">
-          <span class="size-1.5 {status.running ? 'animate-pulse bg-[#57F287]' : 'bg-[#ED4245]'}"></span>
-          {status.running ? uptime : "Stopped"}
-        </Badge>
-      {/if}
+      <div class="ml-auto flex items-center gap-2">
+        {#if update}
+          <Button variant="outline" size="sm" class="h-6 gap-1.5 px-2 text-xs" disabled={updating} onclick={installUpdate}
+            title="Downloads v{update}, installs it and restarts stellar macro">
+            <Download class="size-3.5" />{updating ? "Updating…" : `Update to v${update}`}
+          </Button>
+        {/if}
+        {#if status}
+          <Badge variant="secondary" class="gap-1.5 font-normal">
+            <span class="size-1.5 {status.running ? 'animate-pulse bg-[#57F287]' : 'bg-[#ED4245]'}"></span>
+            {status.running ? uptime : "Stopped"}
+          </Badge>
+        {/if}
+      </div>
     </header>
 
     {#if error}
@@ -472,7 +507,7 @@
       <!-- Items -->
       {:else if tab === "items"}
       <div class="flex min-h-0 flex-1 flex-col pt-1 text-sm">
-        <Items {status} bind:config {save} />
+        <Items {status} bind:config {biomes} {save} />
       </div>
 
       <!-- Settings -->
@@ -533,15 +568,26 @@
             </Select.Root>
           </div>
           </div>
+          <div class="panel flex items-center gap-6 px-3 py-2.5">
+            <span class="eyebrow">In game</span>
+            <Label for="rejoin" class="gap-2 font-normal" title="Rejoin your private server after a disconnect, Roblox closing, or fishing getting stuck">
+              <RefreshCw class="text-muted-foreground size-3.5" />Auto-rejoin
+              <Switch id="rejoin" bind:checked={config.auto_rejoin} onCheckedChange={save} />
+            </Label>
+            <Label for="afk" class="gap-2 font-normal" title="Jumps every 10 minutes while the macro runs and isn't fishing, so Roblox doesn't kick you for idling">
+              <Footprints class="text-muted-foreground size-3.5" />Anti-AFK
+              <Switch id="afk" bind:checked={config.anti_afk} onCheckedChange={save} />
+            </Label>
+            <Label for="daily" class="gap-2 font-normal" title="Claims daily rewards just after midnight UK time, and after joining a server">
+              <Gift class="text-muted-foreground size-3.5" />Daily rewards
+              <Switch id="daily" bind:checked={config.daily_rewards} onCheckedChange={save} />
+            </Label>
+          </div>
           <div class="flex items-center gap-5">
             <Button variant="ghost" size="sm" class="text-muted-foreground" onclick={rerunSetup}>
               <RotateCcw /> Run setup again
             </Button>
-            <Label for="rejoin" class="ml-auto gap-2 font-normal" title="Rejoin your private server after a disconnect, Roblox closing, or fishing getting stuck">
-              <RefreshCw class="text-muted-foreground size-3.5" />Auto-rejoin
-              <Switch id="rejoin" bind:checked={config.auto_rejoin} onCheckedChange={save} />
-            </Label>
-            <Label for="motion" class="gap-2 font-normal">
+            <Label for="motion" class="ml-auto gap-2 font-normal">
               <Gauge class="text-muted-foreground size-3.5" />Reduced animations
               <Switch id="motion" bind:checked={reducedMotion} onCheckedChange={setReduced} />
             </Label>

@@ -9,6 +9,7 @@
 //! mouse, so Roblox has to stay visible and in front while it runs.
 
 mod boxes;
+mod chores;
 mod items;
 mod layout;
 mod ocr;
@@ -19,7 +20,7 @@ mod vision;
 
 use boxes::Part;
 use screen::{Img, Window};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vision::{Kind, Rgb, Side};
@@ -63,7 +64,15 @@ pub enum Ev {
     Sold(u32),
     /// An item was used (true) or couldn't be found (false).
     Item(&'static str, bool),
+    /// A queued chore was done between casts.
+    Chore(Done),
 }
+
+pub use chores::{Chore, Chores, Done, MAX_POP};
+
+/// Held while something drives the mouse and keys (fishing, or a chore), so two things
+/// never click at once.
+static DRIVING: Mutex<()> = Mutex::new(());
 
 /// How to fish.
 #[derive(Clone, Copy, Debug, Default)]
@@ -131,35 +140,79 @@ pub fn release() {
 
 /// Fish until stopped. Blocks; run it on its own thread.
 /// `rare` says whether a rare biome is up right now (items wait for it to end).
-pub fn run(win: Window, stop: Arc<AtomicBool>, opts: Options, rare: impl Fn() -> bool, on: impl FnMut(Ev)) -> Stopped {
+/// `chores` queued by the engine are done between casts.
+pub fn run(
+    win: Window,
+    stop: Arc<AtomicBool>,
+    chores: Chores,
+    opts: Options,
+    rare: impl Fn() -> bool,
+    on: impl FnMut(Ev),
+) -> Stopped {
+    let _driving = DRIVING.lock().unwrap_or_else(|e| e.into_inner());
     // F3, tapped anywhere (a hotkey, so a quick tap isn't missed between looks)
     let f3 = Arc::new(AtomicBool::new(false));
     let flag = f3.clone();
     let _stop_key = screen::hotkey(VK_STOP, move || flag.store(true, Ordering::SeqCst));
-    let mut f = Fisher {
-        win,
-        stop,
-        f3,
-        opts,
-        ocr: None,
-        after_sell: false,
-        since_sell: 0,
-        items: items::Timers::default(),
-        rare: Box::new(rare),
-        on: Box::new(on),
-        bugged: false,
-        peak: 0,
-        dipped: false,
-        idle: 0,
-        zoomed: false,
-        cast_at: Instant::now(),
-        dry: 0,
-        lost_run: 0,
-        no_bites: 0,
-    };
+    let mut f = Fisher::new(win, stop, f3, chores, opts, Box::new(rare), Box::new(on));
     let out = f.fish().err().unwrap_or(Stopped::ByUser);
     release();
     out
+}
+
+/// Do a chore now, outside fishing (which does its own between casts). Brings Roblox to the
+/// front for it, then gives the front back to whatever had it.
+pub fn run_chore(chore: Chore) -> Result<Done, String> {
+    let Ok(_driving) = DRIVING.try_lock() else { return Err("busy fishing".into()) };
+    let win = screen::roblox().ok_or("Roblox isn't open")?;
+    let before = screen::foreground();
+    let no = Arc::new(AtomicBool::new(false));
+    let idle: Chores = Default::default();
+    let mut f = Fisher::new(win, no.clone(), no, idle, Options::default(), Box::new(|| false), Box::new(|_| {}));
+    let out = f.chore(chore).map_err(|e| match e {
+        Stopped::Gave(why) => why,
+        _ => "stopped with F3".into(),
+    });
+    release();
+    if before != win.hwnd {
+        screen::set_foreground(before);
+    }
+    out
+}
+
+impl<'a> Fisher<'a> {
+    fn new(
+        win: Window,
+        stop: Arc<AtomicBool>,
+        f3: Arc<AtomicBool>,
+        chores: Chores,
+        opts: Options,
+        rare: Box<dyn Fn() -> bool + 'a>,
+        on: Box<dyn FnMut(Ev) + 'a>,
+    ) -> Self {
+        Fisher {
+            win,
+            stop,
+            f3,
+            chores,
+            opts,
+            ocr: None,
+            after_sell: false,
+            since_sell: 0,
+            items: items::Timers::default(),
+            rare,
+            on,
+            bugged: false,
+            peak: 0,
+            dipped: false,
+            idle: 0,
+            zoomed: false,
+            cast_at: Instant::now(),
+            dry: 0,
+            lost_run: 0,
+            no_bites: 0,
+        }
+    }
 }
 
 struct Fisher<'a> {
@@ -167,6 +220,8 @@ struct Fisher<'a> {
     stop: Arc<AtomicBool>,
     /// F3 was pressed.
     f3: Arc<AtomicBool>,
+    /// Jobs from the engine, done between casts.
+    chores: Chores,
     opts: Options,
     /// The text reader, loaded when selling first needs it.
     ocr: Option<ocr::Ocr>,
@@ -411,6 +466,13 @@ impl Fisher<'_> {
     /// Zoom out, press Fish, and check the line went out (retrying a few times).
     fn cast(&mut self) -> R<()> {
         self.use_due_items()?;
+        loop {
+            let next = self.chores.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+            let Some(chore) = next else { break };
+            self.tell(Ev::State("Doing a chore"));
+            let done = self.chore(chore)?;
+            self.tell(Ev::Chore(done));
+        }
         self.front()?;
         let zoom = if self.zoomed { ZOOM_TOPUP } else { ZOOM_FIRST };
         screen::key(VK_O, true);

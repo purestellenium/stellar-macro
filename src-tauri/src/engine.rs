@@ -144,6 +144,9 @@ pub struct Shared {
     /// The macro was started since the app opened (paused or not), so closing the app
     /// should say "Macro stopped".
     pub started_once: bool,
+    /// Jobs in the game (jump, daily rewards, potions), done by fishing between casts or by
+    /// `watch_chores`.
+    pub chores: fishing::Chores,
 }
 
 pub struct Engine {
@@ -179,7 +182,7 @@ const HOLD_ITEMS_IN: &[&str] = &["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGUL
 impl Engine {
     pub fn new(config: Config) -> Self {
         Self {
-            shared: Arc::new(Mutex::new(Shared { config, status: Status::default(), rejoin: None, rejoining: false, started_once: false })),
+            shared: Arc::new(Mutex::new(Shared { config, status: Status::default(), rejoin: None, rejoining: false, started_once: false, chores: Default::default() })),
             webhooks: Arc::new(Webhooks::start()),
             fishing_stop: Mutex::new(None),
         }
@@ -239,6 +242,7 @@ impl Engine {
             let _ = app.emit("status", &s.status);
         }
         let (shared, webhooks, app) = (self.shared.clone(), self.webhooks.clone(), app.clone());
+        let chores = self.shared.lock().unwrap().chores.clone();
         std::thread::Builder::new()
             .name("fishing".into())
             .spawn(move || {
@@ -247,9 +251,19 @@ impl Engine {
                     let f = &mut s.status.fishing;
                     match ev {
                         fishing::Ev::State(t) => f.state = t.into(),
-                        fishing::Ev::Caught => f.caught += 1,
-                        fishing::Ev::Failed => f.failed += 1,
-                        fishing::Ev::Lost => f.lost += 1,
+                        fishing::Ev::Caught => {
+                            f.caught += 1;
+                            crate::stats::caught();
+                        }
+                        fishing::Ev::Failed => {
+                            f.failed += 1;
+                            crate::stats::got_away();
+                        }
+                        fishing::Ev::Lost => {
+                            f.lost += 1;
+                            crate::stats::got_away();
+                        }
+                        fishing::Ev::Chore(done) => chore_done(&mut s, &webhooks, done),
                         fishing::Ev::Sold(kinds) => {
                             f.trips += 1;
                             let caught = f.caught;
@@ -282,7 +296,7 @@ impl Engine {
                     let s = shared.lock().unwrap();
                     s.status.biome.as_deref().is_some_and(|b| HOLD_ITEMS_IN.contains(&b))
                 };
-                let why = fishing::run(win, stop, opts, rare, tell);
+                let why = fishing::run(win, stop, chores, opts, rare, tell);
                 let mut s = shared.lock().unwrap();
                 let f = &mut s.status.fishing;
                 let started = f.started_at;
@@ -437,6 +451,9 @@ impl Engine {
                         if !events.is_empty() {
                             let mut s = shared.lock().unwrap();
                             for e in events {
+                                if let Event::BiomeStarted { name, .. } = &e {
+                                    crate::stats::biome(name);
+                                }
                                 handle(&mut s, &webhooks, e);
                             }
                             changed = true;
@@ -695,14 +712,147 @@ pub fn watch_merchants(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app:
     }
 }
 
-fn send(s: &mut Shared, webhooks: &Webhooks, mut post: Post, notify: Notify) {
+fn send(s: &mut Shared, webhooks: &Webhooks, post: Post, notify: Notify) {
+    webhooks.send(prepare(s, post, notify));
+}
+
+/// Add the mention and count the alert.
+fn prepare(s: &mut Shared, mut post: Post, notify: Notify) -> Post {
     match notify {
         Notify::Ping => post = post.ping(webhook::mention(&s.config.discord_user_id)),
         Notify::Everyone => post = post.ping("@everyone"),
         Notify::Off | Notify::Message => {}
     }
     s.status.alerts_sent += 1;
-    webhooks.send(post);
+    post
+}
+
+/// Wait for the biome to show on screen before taking its picture.
+const BIOME_SHOT_AFTER: Duration = Duration::from_millis(1500);
+
+/// Send `post` with a screenshot of Roblox, taken a moment from now (on another thread,
+/// so the log keeps being read). If there's nothing to capture, it goes without.
+fn send_with_screenshot(webhooks: &Webhooks, post: Post) {
+    let webhooks = webhooks.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(BIOME_SHOT_AFTER);
+        let post = match fishing::screen::roblox_jpeg() {
+            Some(j) => post.image("screenshot.jpg", j),
+            None => post,
+        };
+        webhooks.send(post);
+    });
+}
+
+/// Queue a chore unless the same one is already waiting.
+fn queue(chores: &fishing::Chores, chore: fishing::Chore) {
+    let mut q = chores.lock().unwrap_or_else(|e| e.into_inner());
+    if !q.contains(&chore) {
+        q.push_back(chore);
+    }
+}
+
+/// Tell the feed (and Discord, for the ones worth it) that a chore was done.
+fn chore_done(s: &mut Shared, webhooks: &Webhooks, done: fishing::Done) {
+    let url = s.config.webhook_url.clone();
+    let hook = config::valid_webhook(&url);
+    match done {
+        fishing::Done::Jumped => s.feed("afk", "Jumped (anti-AFK)"),
+        fishing::Done::Daily(None) => {}
+        fishing::Done::Daily(Some(false)) => s.feed("daily", "Daily rewards were already claimed"),
+        fishing::Done::Daily(Some(true)) => {
+            s.feed("daily", "Claimed daily rewards");
+            if hook {
+                send(s, webhooks, Post::new(&url, "Daily rewards", "Claimed daily rewards", webhook::GOOD).small(), Notify::Message);
+            }
+        }
+        fishing::Done::Popped(potions) => {
+            let text: Vec<String> = potions
+                .iter()
+                .map(|(name, n, found)| if *found { format!("{name} x{n}") } else { format!("{name} (none found)") })
+                .collect();
+            s.feed("pop", format!("Used potions: {}", text.join(", ")));
+            if hook {
+                let mut post = Post::new(&url, "Auto pop", "Used potions", webhook::AURA).small();
+                for (name, n, found) in potions {
+                    post = post.field(&name, if found { format!("x{n}") } else { "none found".into() });
+                }
+                send(s, webhooks, post, Notify::Message);
+            }
+        }
+    }
+}
+
+const AFK_EVERY: Duration = Duration::from_secs(10 * 60);
+/// After joining a server, the daily rewards window shows up a little later.
+const DAILY_AFTER_JOIN: Duration = Duration::from_secs(90);
+
+/// Runs forever on its own thread: queues the anti-AFK jump and daily rewards on their
+/// timers, and does queued chores when not fishing (fishing does them between casts).
+pub fn watch_chores(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app: AppHandle) {
+    let mut next_jump: Option<Instant> = None;
+    let mut next_daily = crate::clock::next_daily(crate::clock::unix_now());
+    let mut log: Option<String> = None;
+    let mut joined: Option<Instant> = None;
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let (chores, fishing) = {
+            let s = shared.lock().unwrap();
+            let fishing = s.status.fishing.on;
+            let active = (s.status.running || fishing) && !s.rejoining;
+            let now = Instant::now();
+            if !active {
+                s.chores.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            }
+            // anti-AFK: fishing clicks enough on its own
+            if s.config.anti_afk && active && !fishing {
+                let due = *next_jump.get_or_insert(now + AFK_EVERY);
+                if now >= due {
+                    queue(&s.chores, fishing::Chore::Jump);
+                    next_jump = Some(now + AFK_EVERY);
+                }
+            } else {
+                next_jump = None;
+            }
+            // daily rewards: after the reset, and after joining a server (a new log)
+            if s.status.log_file != log {
+                log = s.status.log_file.clone();
+                joined = Some(now + DAILY_AFTER_JOIN);
+            }
+            let reset = crate::clock::unix_now() >= next_daily;
+            if reset {
+                next_daily = crate::clock::next_daily(crate::clock::unix_now());
+            }
+            if s.config.daily_rewards && active {
+                let after_join = joined.is_some_and(|t| now >= t);
+                if reset || after_join {
+                    queue(&s.chores, fishing::Chore::Daily);
+                }
+                if after_join {
+                    joined = None;
+                }
+            }
+            (s.chores.clone(), fishing)
+        };
+        if fishing {
+            continue;
+        }
+        let Some(chore) = chores.lock().unwrap_or_else(|e| e.into_inner()).pop_front() else { continue };
+        match fishing::run_chore(chore.clone()) {
+            Ok(done) => {
+                let mut s = shared.lock().unwrap();
+                chore_done(&mut s, &webhooks, done);
+                let _ = app.emit("status", &s.status);
+            }
+            // fishing just started: it'll take it between casts
+            Err(e) if e == "busy fishing" => chores.lock().unwrap_or_else(|e| e.into_inner()).push_front(chore),
+            Err(e) => {
+                let mut s = shared.lock().unwrap();
+                s.feed("chore", format!("Skipped a chore: {e}"));
+                let _ = app.emit("status", &s.status);
+            }
+        }
+    }
 }
 
 fn handle(s: &mut Shared, webhooks: &Webhooks, e: Event) {
@@ -715,6 +865,13 @@ fn handle(s: &mut Shared, webhooks: &Webhooks, e: Event) {
             if running {
                 *s.status.biome_counts.entry(name.clone()).or_default() += 1;
             }
+            // auto pop, whatever the biome's alert is set to
+            let busy = running || s.status.fishing.on;
+            let listed = cfg.pop.iter().find(|(b, _)| b.eq_ignore_ascii_case(&name)).map(|(_, p)| p);
+            if busy && cfg.auto_pop && let Some(list) = listed.filter(|l| !l.is_empty()) {
+                let potions = list.iter().map(|p| (p.name.clone(), p.amount)).collect();
+                queue(&s.chores, fishing::Chore::Pop(potions));
+            }
             let n = cfg.biome_notify(&name);
             if running && n != Notify::Off {
                 let color = config::biome(&name).map(|b| b.color).unwrap_or(config::UNKNOWN_COLOR);
@@ -725,7 +882,12 @@ fn handle(s: &mut Shared, webhooks: &Webhooks, e: Event) {
                     post = post.field("Aura", a.clone());
                 }
                 let post = post.join("Join server", &cfg.private_server);
-                send(s, webhooks, post, n);
+                if n == Notify::Everyone {
+                    // the rarest ones come with a screenshot, so a misread is easy to spot
+                    send_with_screenshot(webhooks, prepare(s, post, n));
+                } else {
+                    send(s, webhooks, post, n);
+                }
             }
         }
         Event::BiomeEnded { name } => {

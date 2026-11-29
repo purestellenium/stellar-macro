@@ -109,6 +109,21 @@ pub struct Config {
     pub biome_randomizer: bool,
     /// Rejoin the private server after a disconnect, Roblox closing, or fishing getting stuck.
     pub auto_rejoin: bool,
+    /// Jump every 10 minutes while the macro runs and isn't fishing, so Roblox doesn't kick for idling.
+    pub anti_afk: bool,
+    /// Claim daily rewards after midnight UK time and after joining.
+    pub daily_rewards: bool,
+    /// When a biome starts, use the potions listed for it.
+    pub auto_pop: bool,
+    /// Biome (the game's upper-case name) -> potions to use when it starts.
+    pub pop: BTreeMap<String, Vec<PopPotion>>,
+}
+
+/// A potion to use when a picked biome starts, and how many.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PopPotion {
+    pub name: String,
+    pub amount: u32,
 }
 
 impl Default for Config {
@@ -130,6 +145,10 @@ impl Default for Config {
             strange_controller: false,
             biome_randomizer: false,
             auto_rejoin: true,
+            anti_afk: true,
+            daily_rewards: true,
+            auto_pop: false,
+            pop: BTreeMap::new(),
         }
     }
 }
@@ -161,6 +180,14 @@ impl Config {
         self.aura = limit(self.aura);
         self.connection = limit(self.connection);
         self.fish_sell_every = self.fish_sell_every.max(1);
+        self.pop.retain(|b, _| biome(b).is_some());
+        for potions in self.pop.values_mut() {
+            potions.retain(|p| !p.name.trim().is_empty());
+            for p in potions.iter_mut() {
+                p.name = p.name.trim().to_string();
+                p.amount = p.amount.clamp(1, crate::fishing::MAX_POP);
+            }
+        }
         for (name, n) in default_merchants() {
             self.merchants.entry(name).or_insert(n);
         }

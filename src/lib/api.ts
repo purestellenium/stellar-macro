@@ -24,11 +24,48 @@ export interface Config {
   biome_randomizer: boolean;
   /** Rejoin after a disconnect, Roblox closing, or fishing getting stuck. */
   auto_rejoin: boolean;
+  /** Jump every 10 minutes while the macro runs and isn't fishing. */
+  anti_afk: boolean;
+  /** Claim daily rewards after midnight UK time and after joining. */
+  daily_rewards: boolean;
+  /** When a biome starts, use the potions listed for it. */
+  auto_pop: boolean;
+  /** Biome (upper-case game name) -> potions to use when it starts. */
+  pop: Record<string, PopPotion[]>;
 }
+
+export interface PopPotion {
+  name: string;
+  amount: number;
+}
+
+/** One day's totals in the stats history. */
+export interface StatsDay {
+  biomes: Record<string, number>;
+  caught: number;
+  /** Got away or failed. */
+  away: number;
+}
+
+export interface Stats {
+  /** Days since 1970-01-01, local time. */
+  today: number;
+  days: Record<string, StatsDay>;
+}
+
+/** Potions auto pop can use (as named in the game), from MMacro's list. */
+export const POTIONS = [
+  "Heavenly Potion", "Oblivion Potion", "Godlike Potion", "Transcendent Potion", "Godly Potion",
+  "Potion of Bound", "Warp Potion", "Jewelry Potion", "Zombie Potion", "Rage Potion", "Diver Potion",
+  "Fortune Potion I", "Fortune Potion II", "Fortune Potion III", "Haste Potion I", "Haste Potion II",
+  "Haste Potion III", "Lucky Potion", "Speed Potion", "Potion of the Dune", "Tear of the Goddess",
+];
+/** Most of one potion auto pop uses per biome (fishing::MAX_POP). */
+export const MAX_POP = 50;
 
 export interface FeedItem {
   at: number;
-  kind: "macro" | "log" | "roblox" | "biome" | "aura" | "connection" | "merchant" | "fishing";
+  kind: "macro" | "log" | "roblox" | "biome" | "aura" | "connection" | "merchant" | "fishing" | "afk" | "daily" | "pop" | "chore";
   text: string;
 }
 
@@ -90,6 +127,12 @@ export const api = {
   /** Opens the folder with the walking routes (written out first if missing). */
   openRoutes: () => invoke<void>("open_routes"),
   onStatus: (f: (s: Status) => void) => listen<Status>("status", (e) => f(e.payload)),
+  getStats: () => invoke<Stats>("get_stats"),
+  /** A newer published version (e.g. "0.2.0"), if one was found. */
+  updateAvailable: () => invoke<string | null>("update_available"),
+  /** Download and install the update, then restart. */
+  installUpdate: () => invoke<void>("install_update"),
+  onUpdate: (f: (version: string | null) => void) => listen<string | null>("update", (e) => f(e.payload)),
 };
 
 export const WEBHOOK_RE = /^https:\/\/(ptb\.|canary\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+/;

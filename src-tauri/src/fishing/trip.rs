@@ -33,7 +33,7 @@ impl Fisher<'_> {
     }
 
     /// Tap a key by scan code.
-    fn tap(&self, scan: u16) -> R<()> {
+    pub(super) fn tap(&self, scan: u16) -> R<()> {
         self.front()?;
         screen::scan_key(scan, true);
         let held = self.nap(0.05);

@@ -9,8 +9,9 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
-    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
+    ReleaseDC, SelectObject, BITMAPINFO, HDC, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
 };
+use windows_sys::Win32::Storage::Xps::PrintWindow;
 use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData};
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -23,7 +24,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     UnregisterHotKey,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClientRect, GetCursorPos, GetForegroundWindow, GetMessageW, PostThreadMessageW, MSG, WM_HOTKEY,
+    EnumWindows, GetClientRect, GetCursorPos, GetWindowRect, GetForegroundWindow, GetMessageW, PostThreadMessageW, MSG, WM_HOTKEY,
     WM_QUIT, GetSystemMetrics, GetWindowThreadProcessId, IsIconic,
     IsWindowVisible, SetForegroundWindow, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
     SM_YVIRTUALSCREEN,
@@ -130,6 +131,18 @@ impl Window {
     }
 }
 
+/// The window in front now (to give it back after a quick job in Roblox).
+pub fn foreground() -> HWND {
+    unsafe { GetForegroundWindow() }
+}
+
+/// Put a window back in front. Best effort.
+pub fn set_foreground(hwnd: HWND) {
+    if !hwnd.is_null() {
+        unsafe { SetForegroundWindow(hwnd) };
+    }
+}
+
 /// A screenshot of part of the screen, as RGB.
 pub struct Img {
     pub w: usize,
@@ -151,10 +164,19 @@ pub fn grab(l: i32, t: i32, r: i32, b: i32) -> Option<Img> {
     }
     unsafe {
         let screen = GetDC(std::ptr::null_mut());
-        let mem = CreateCompatibleDC(screen);
-        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let out = copy_into(screen, w, h, |mem| BitBlt(mem, 0, 0, w, h, screen, l, t, SRCCOPY) != 0);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        out
+    }
+}
+
+/// Make a `w`x`h` bitmap like `like`, let `draw` paint it, and read it back as RGB.
+unsafe fn copy_into(like: HDC, w: i32, h: i32, draw: impl FnOnce(HDC) -> bool) -> Option<Img> {
+    unsafe {
+        let mem = CreateCompatibleDC(like);
+        let bmp = CreateCompatibleBitmap(like, w, h);
         let old = SelectObject(mem, bmp);
-        let copied = BitBlt(mem, 0, 0, w, h, screen, l, t, SRCCOPY) != 0;
+        let copied = draw(mem);
         let mut info: BITMAPINFO = std::mem::zeroed();
         info.bmiHeader = BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -174,13 +196,63 @@ pub fn grab(l: i32, t: i32, r: i32, b: i32) -> Option<Img> {
         SelectObject(mem, old);
         DeleteObject(bmp);
         DeleteDC(mem);
-        ReleaseDC(std::ptr::null_mut(), screen);
         if rows != h {
             return None;
         }
         let px = raw.chunks_exact(4).map(|p| [p[2], p[1], p[0]]).collect(); // BGRA -> RGB
         Some(Img { w: w as usize, h: h as usize, px })
     }
+}
+
+/// Roblox's game area as it looks now. In front, it's copied off the screen; behind other
+/// windows, Roblox is asked to draw itself (PrintWindow). None if that came out blank.
+pub fn capture(win: &Window) -> Option<Img> {
+    let win = win.refresh()?;
+    let img = if win.in_front() { grab(win.x, win.y, win.x + win.w, win.y + win.h) } else { print_window(&win) }?;
+    let lit = img.px.iter().step_by(97).any(|p| p.iter().any(|&c| c > 24));
+    lit.then_some(img)
+}
+
+fn print_window(win: &Window) -> Option<Img> {
+    const PW_RENDERFULLCONTENT: u32 = 2; // also draws GPU-rendered windows
+    unsafe {
+        let mut r: RECT = std::mem::zeroed();
+        if GetWindowRect(win.hwnd, &mut r) == 0 {
+            return None;
+        }
+        let (ww, wh) = (r.right - r.left, r.bottom - r.top);
+        let screen = GetDC(std::ptr::null_mut());
+        let whole = copy_into(screen, ww, wh, |mem| PrintWindow(win.hwnd, mem, PW_RENDERFULLCONTENT) != 0);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        let whole = whole?;
+        // cut the game (client area) out of the whole window (title bar, borders)
+        let (dx, dy) = ((win.x - r.left).max(0) as usize, (win.y - r.top).max(0) as usize);
+        let (w, h) = ((win.w as usize).min(whole.w.saturating_sub(dx)), (win.h as usize).min(whole.h.saturating_sub(dy)));
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let px = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| whole.at(dx + x, dy + y)).collect();
+        Some(Img { w, h, px })
+    }
+}
+
+/// A screenshot as a JPEG for Discord, no wider than 1600 px.
+pub fn jpeg(img: &Img) -> Option<Vec<u8>> {
+    const MAX_W: u32 = 1600;
+    let (w, h) = (img.w as u32, img.h as u32);
+    let mut rgb = image::RgbImage::from_fn(w, h, |x, y| image::Rgb(img.at(x as usize, y as usize)));
+    if w > MAX_W {
+        let nh = (h as u64 * MAX_W as u64 / w as u64).max(1) as u32;
+        rgb = image::imageops::resize(&rgb, MAX_W, nh, image::imageops::FilterType::Triangle);
+    }
+    let mut out = vec![];
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85).encode_image(&rgb).ok()?;
+    Some(out)
+}
+
+/// Roblox's game area as a JPEG, if Roblox is open and drew something.
+pub fn roblox_jpeg() -> Option<Vec<u8>> {
+    jpeg(&capture(&roblox()?)?)
 }
 
 fn send(input: INPUT) -> bool {

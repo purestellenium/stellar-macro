@@ -1,0 +1,71 @@
+# Builds the Windows installer when a version tag like v0.2.0 is pushed, and attaches it
+# (with the updater's latest.json) to a DRAFT GitHub Release. Review the draft, then
+# publish it: only published releases are offered by the in-app updater.
+#
+# Needs the repository secret TAURI_SIGNING_PRIVATE_KEY: the contents of
+# ~/.tauri/stellar-macro-updater.key (it has no password). It signs the update so the app
+# only installs builds made with it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the release and upload the installer
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the signing key is set
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then echo "::error::Missing secret TAURI_SIGNING_PRIVATE_KEY"; exit 1; fi
+
+      - name: Check the tag matches the app version
+        shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} doesn't match tauri.conf.json version $version"
+            exit 1
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: bun install --frozen-lockfile
+
+      - name: Test
+        run: |
+          bun run check
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        with:
+          tauriScript: bun tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: stellar macro ${{ github.ref_name }}
+          releaseBody: |
+            Download the `_x64-setup.exe` below and run it. Already installed? The app updates itself.
+
+            The installer isn't code-signed, so Windows may show "Windows protected your PC": click **More info → Run anyway**.
+          releaseDraft: true
+          prerelease: false
+          # the updater reads signatures from latest.json; .sig files would only clutter the downloads
+          uploadUpdaterSignatures: false
+          updaterJsonPreferNsis: true

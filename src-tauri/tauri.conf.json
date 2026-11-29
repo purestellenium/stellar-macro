@@ -37,7 +37,19 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
   },
-  "mainBinaryName": "stellar-macro"
+  "mainBinaryName": "stellar-macro",
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwQUVBQjQxRTQ0ODNDOTgKUldTWVBFamtRYXV1Z01EeHRTUFhaeTZyanc4T0RhMHdCZDZjRWtRUzRiaGRZWGxyOTNENEVZdUIK",
+      "endpoints": [
+        "https://github.com/purestellenium/stellar-macro/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
 }

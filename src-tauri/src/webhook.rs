@@ -40,6 +40,8 @@ pub struct Post {
     pub small: bool,
     /// Lines of our own markdown (timestamps etc.), shown after the fields, not escaped.
     pub lines: Vec<String>,
+    /// Screenshots uploaded with the post: (file name, JPEG bytes), shown under the details.
+    pub images: Vec<(String, Vec<u8>)>,
 }
 
 impl Post {
@@ -56,6 +58,7 @@ impl Post {
             thumbnail: None,
             small: false,
             lines: vec![],
+            images: vec![],
         }
     }
 
@@ -92,6 +95,17 @@ impl Post {
     pub fn thumbnail(mut self, url: Option<String>) -> Self {
         self.thumbnail = url;
         self
+    }
+
+    /// Upload a JPEG with the post, shown big under the details.
+    pub fn image(mut self, name: &str, jpeg: Vec<u8>) -> Self {
+        self.images.push((name.to_string(), jpeg));
+        self
+    }
+
+    /// The uploads, as Discord wants them listed in the body.
+    fn attachments(&self) -> Value {
+        json!(self.images.iter().enumerate().map(|(i, (n, _))| json!({ "id": i, "filename": n })).collect::<Vec<_>>())
     }
 
     /// A link button to the private server, if there is one.
@@ -138,6 +152,11 @@ impl Post {
             })],
             None => head,
         };
+        if !self.images.is_empty() {
+            let items: Vec<Value> =
+                self.images.iter().map(|(n, _)| json!({ "media": { "url": format!("attachment://{n}") } })).collect();
+            inner.push(json!({ "type": 12, "items": items }));
+        }
         if let Some((label, url)) = &self.button {
             inner.push(json!({ "type": 14, "divider": true, "spacing": 1 }));
             inner.push(json!({
@@ -155,6 +174,7 @@ impl Post {
         json!({
             "flags": IS_COMPONENTS_V2,
             "components": top,
+            "attachments": self.attachments(),
             "allowed_mentions": { "parse": ["users", "everyone"] },
         })
     }
@@ -195,9 +215,21 @@ impl Post {
         if let Some(url) = &self.thumbnail {
             embed["thumbnail"] = json!({ "url": url });
         }
+        // the first screenshot in this embed, any others in image-only embeds after it
+        let mut embeds = vec![];
+        for (i, (n, _)) in self.images.iter().enumerate() {
+            let image = json!({ "url": format!("attachment://{n}") });
+            if i == 0 {
+                embed["image"] = image;
+            } else {
+                embeds.push(json!({ "color": self.color, "image": image }));
+            }
+        }
+        embeds.insert(0, embed);
         json!({
             "content": self.mention,
-            "embeds": [embed],
+            "embeds": embeds,
+            "attachments": self.attachments(),
             "allowed_mentions": { "parse": ["users", "everyone"] },
         })
     }
@@ -242,6 +274,7 @@ pub fn mention(user_id: &str) -> String {
     if user_id.is_empty() { String::new() } else { format!("<@{user_id}>") }
 }
 
+#[derive(Clone)]
 pub struct Webhooks {
     tx: Sender<(Post, Option<Sender<Result<(), String>>>)>,
 }
@@ -277,7 +310,7 @@ impl Webhooks {
 fn worker(rx: Receiver<(Post, Option<Sender<Result<(), String>>>)>) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(15)))
+        .timeout_global(Some(Duration::from_secs(30))) // screenshots take a moment to upload
         .build()
         .into();
     for (post, reply) in rx {
@@ -292,20 +325,26 @@ fn worker(rx: Receiver<(Post, Option<Sender<Result<(), String>>>)>) {
 }
 
 fn deliver(agent: &ureq::Agent, post: &Post) -> Result<(), String> {
-    match send_body(agent, &with_components(&post.url), &post.components()) {
+    match send_body(agent, &with_components(&post.url), &post.components(), &post.images) {
         // 400 = Discord didn't accept the components layout; fall back to an embed.
         Err((400, why)) => {
             eprintln!("components refused ({why}), sending as an embed");
-            send_body(agent, &post.url, &post.embed()).map_err(|(_, e)| e)
+            send_body(agent, &post.url, &post.embed(), &post.images).map_err(|(_, e)| e)
         }
         other => other.map_err(|(_, e)| e),
     }
 }
 
 /// Posts `body`, waiting out rate limits. Errors carry the HTTP status (0 = no response).
-fn send_body(agent: &ureq::Agent, url: &str, body: &Value) -> Result<(), (u16, String)> {
+fn send_body(agent: &ureq::Agent, url: &str, body: &Value, files: &[(String, Vec<u8>)]) -> Result<(), (u16, String)> {
     for _ in 0..3 {
-        let mut resp = agent.post(url).send_json(body).map_err(|e| (0, e.to_string()))?;
+        let sent = if files.is_empty() {
+            agent.post(url).send_json(body)
+        } else {
+            let (boundary, form) = multipart(body, files);
+            agent.post(url).header("Content-Type", format!("multipart/form-data; boundary={boundary}")).send(&form[..])
+        };
+        let mut resp = sent.map_err(|e| (0, e.to_string()))?;
         let status = resp.status().as_u16();
         if (200..300).contains(&status) {
             return Ok(());
@@ -327,6 +366,20 @@ fn send_body(agent: &ureq::Agent, url: &str, body: &Value) -> Result<(), (u16, S
         return Err((status, format!("Discord said {status}: {msg}")));
     }
     Err((429, "Rate limited by Discord".into()))
+}
+
+/// The body as `payload_json` plus each file as `files[i]`, the way Discord takes uploads.
+fn multipart(body: &Value, files: &[(String, Vec<u8>)]) -> (String, Vec<u8>) {
+    let boundary = format!("stellar-macro-{:x}", unix_now() ^ 0x5f37_59df);
+    let mut out = Vec::new();
+    out.extend(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n").bytes());
+    out.extend(body.to_string().bytes());
+    for (i, (name, bytes)) in files.iter().enumerate() {
+        out.extend(format!("\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"files[{i}]\"; filename=\"{name}\"\r\nContent-Type: image/jpeg\r\n\r\n").bytes());
+        out.extend_from_slice(bytes);
+    }
+    out.extend(format!("\r\n--{boundary}--\r\n").bytes());
+    (boundary, out)
 }
 
 /// Current UTC time as ISO 8601, for the embed timestamp.
@@ -355,6 +408,26 @@ mod tests {
         let s = iso_now();
         assert_eq!(s.len(), 20);
         assert!(s.starts_with("20") && s.ends_with('Z'));
+    }
+
+    #[test]
+    fn screenshots_are_attached_and_shown() {
+        let p = Post::new("u", "Screenshots", "Aura Storage & Items", AURA)
+            .image("auras.jpg", vec![1, 2, 3])
+            .image("items.jpg", vec![4]);
+        let c = p.components();
+        assert_eq!(c["attachments"][1]["filename"], "items.jpg");
+        let gallery = c["components"][0]["components"].as_array().unwrap().iter().find(|v| v["type"] == 12).unwrap();
+        assert_eq!(gallery["items"][0]["media"]["url"], "attachment://auras.jpg");
+        let e = p.embed();
+        assert_eq!(e["embeds"][0]["image"]["url"], "attachment://auras.jpg");
+        assert_eq!(e["embeds"][1]["image"]["url"], "attachment://items.jpg");
+
+        let (boundary, form) = multipart(&c, &p.images);
+        let text = String::from_utf8_lossy(&form);
+        assert!(text.starts_with(&format!("--{boundary}\r\n")));
+        assert!(text.contains("name=\"files[1]\"; filename=\"items.jpg\""));
+        assert!(text.ends_with(&format!("\r\n--{boundary}--\r\n")));
     }
 
     #[test]

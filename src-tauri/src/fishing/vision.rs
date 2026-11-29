@@ -248,6 +248,32 @@ pub fn collection_open(img: &Img) -> bool {
     rows >= 3
 }
 
+/// The daily rewards window, judged from its Claim button (MMacro's daily_state):
+/// Some(true) = Claim is lit (green), Some(false) = already claimed (dim green), None = no window.
+pub fn daily(img: &Img) -> Option<bool> {
+    let n = img.px.len();
+    if n == 0 {
+        return None;
+    }
+    // the window darkens what's behind it; without that, it isn't up
+    let dark = img.px.iter().filter(|p| *p.iter().max().unwrap() < 45).count();
+    if dark * 2 < n {
+        return None;
+    }
+    let greenish = |p: &[u8; 3]| {
+        let (r, g, b) = (p[0] as i32, p[1] as i32, p[2] as i32);
+        g - r > 40 && g - b > 30 && b >= r - 5 // grass has less blue than red
+    };
+    let share = |f: &dyn Fn(&[u8; 3]) -> bool| img.px.iter().filter(|p| f(p)).count() * 100 > n * 3;
+    if share(&|p| greenish(p) && p[1] > 200) {
+        return Some(true);
+    }
+    if share(&|p| greenish(p) && p[1] > 90 && p[1] < 160) {
+        return Some(false);
+    }
+    None
+}
+
 /// Do two same-sized crops (say, two inventory slots) look clearly different? Average
 /// colour difference per pixel, over the size both share.
 pub fn differ(a: &Img, b: &Img) -> bool {
@@ -271,6 +297,17 @@ mod tests {
 
     fn img(w: usize, h: usize, f: impl Fn(usize, usize) -> [u8; 3]) -> Img {
         Img { w, h, px: (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| f(x, y)).collect() }
+    }
+
+    #[test]
+    fn daily_claim_states() {
+        // dark cover with a band of the button showing through
+        let with = |c: [u8; 3]| img(100, 20, move |x, _| if x < 10 { c } else { [10, 10, 12] });
+        assert_eq!(daily(&with([60, 230, 90])), Some(true)); // lit Claim
+        assert_eq!(daily(&with([40, 130, 70])), Some(false)); // dimmed: claimed
+        assert_eq!(daily(&with([200, 40, 40])), None); // something else
+        assert_eq!(daily(&img(100, 20, |_, _| [120, 160, 200])), None); // no window: the game
+        assert_eq!(daily(&img(100, 20, |_, _| [70, 230, 60])), None); // bright grass, no cover
     }
 
     #[test]

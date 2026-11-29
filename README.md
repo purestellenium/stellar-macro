@@ -11,9 +11,12 @@ whatever your resolution or window size.
 - Biome alerts to a Discord webhook, set per biome to Off, Message or Ping
 - Aura alerts when your equipped aura changes
 - Disconnect, kick and Roblox-closed alerts
-- Glitched, Dreamspace and Cyberspace always ping @everyone
+- Glitched, Dreamspace and Cyberspace always ping @everyone, with a screenshot of the game
 - Merchant alerts for every visit from Mari, Jester and Rin
 - Live status: current biome, aura and connection, with an activity feed and session biome counts
+- Auto pop: uses chosen potions when a chosen biome starts
+- Anti-AFK jumps and daily reward claiming
+- Updates itself from GitHub Releases
 
 ## Setup
 
