@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" class="dark" data-theme="stellar">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="%sveltekit.assets%/icon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>stellar macro</title>
+    <script>
+      // Paint the saved theme before the first frame (src/lib/themes.ts keeps it up to date).
+      try {
+        const saved = JSON.parse(localStorage.getItem("theme") || "null");
+        if (saved && saved.vars) {
+          const root = document.documentElement;
+          for (const k in saved.vars) root.style.setProperty(k, saved.vars[k]);
+          root.dataset.theme = saved.id;
+          root.classList.toggle("dark", !!saved.dark);
+        }
+      } catch {}
+      let motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduced" : "full";
+      try {
+        motion = localStorage.getItem("motion") || motion;
+      } catch {}
+      document.documentElement.dataset.motion = motion;
+    </script>
+    <script>
+      // An app, not a web page: no browser menus, find bar, reload, zoom or navigation.
+      (() => {
+        const editable = (el) =>
+          el instanceof HTMLElement && (el.isContentEditable || el.matches("input, textarea, select"));
+        // right-click: only text boxes keep their menu (for Paste)
+        addEventListener("contextmenu", (e) => editable(e.target) || e.preventDefault(), true);
+        addEventListener(
+          "keydown",
+          (e) => {
+            const k = e.key.toLowerCase();
+            const mod = e.ctrlKey || e.metaKey;
+            const blocked =
+              ["f3", "f5", "f7", "f12", "browserback", "browserforward", "browserrefresh"].includes(k) ||
+              (mod && ["f", "g", "p", "s", "u", "j", "h", "r", "o", "n", "t", "w", "+", "=", "-", "0"].includes(k)) ||
+              (mod && e.shiftKey && ["i", "j", "c", "r"].includes(k)) ||
+              (e.altKey && ["arrowleft", "arrowright", "home"].includes(k));
+            if (blocked) e.preventDefault();
+          },
+          true,
+        );
+        // Ctrl+scroll zoom
+        addEventListener("wheel", (e) => e.ctrlKey && e.preventDefault(), { passive: false, capture: true });
+        // mouse back/forward buttons and middle-click opening links
+        addEventListener("mouseup", (e) => (e.button === 3 || e.button === 4) && e.preventDefault(), true);
+        addEventListener("auxclick", (e) => e.preventDefault(), true);
+        // dragging images or links out of the window
+        addEventListener("dragstart", (e) => editable(e.target) || e.preventDefault(), true);
+      })();
+    </script>
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="hover" class="overflow-hidden select-none">
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>

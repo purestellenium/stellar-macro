@@ -1,0 +1,9 @@
+# Captain Flarg -> the fishing spot, without VIP.
+#
+# One line per stretch of walking: the keys held together, then how many seconds.
+# "wait" holds nothing. Keys: w a s d space e shift. Lines starting with # are notes.
+# Keys are the physical WASD positions, so this works on any keyboard layout.
+# Edits are picked up on the next trip; delete this file to get the default back.
+
+a           3.75
+w           2.875

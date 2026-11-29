@@ -1,0 +1,19 @@
+# Respawn point -> Captain Flarg, with the VIP gamepass (faster walking). Ends by pressing E.
+#
+# One line per stretch of walking: the keys held together, then how many seconds.
+# "wait" holds nothing. Keys: w a s d space e shift. Lines starting with # are notes.
+# Keys are the physical WASD positions, so this works on any keyboard layout.
+# Edits are picked up on the next trip; delete this file to get the default back.
+
+w           0.7
+w a         4.5
+wait        0.1
+w           1.1
+wait        0.3
+s           0.2
+wait        0.2
+space       0.025
+w space     1.2
+w           0.2
+wait        0.3
+e           0.3
