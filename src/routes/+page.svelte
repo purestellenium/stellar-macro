@@ -14,6 +14,8 @@
   import * as ToggleGroup from "$lib/components/ui/toggle-group";
   import Wizard from "$lib/Wizard.svelte";
   import Items from "$lib/Items.svelte";
+  import Credits from "$lib/Credits.svelte";
+  import Heart from "@lucide/svelte/icons/heart";
   import Footprints from "@lucide/svelte/icons/footprints";
   import Gift from "@lucide/svelte/icons/gift";
   import FlaskConical from "@lucide/svelte/icons/flask-conical";
@@ -27,7 +29,7 @@
   import Gauge from "@lucide/svelte/icons/gauge";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Fishing from "$lib/Fishing.svelte";
-  import Fish from "@lucide/svelte/icons/fish";
+  import FishingHook from "$lib/Hook.svelte";
   import Play from "@lucide/svelte/icons/play";
   import Square from "@lucide/svelte/icons/square";
   import Pause from "@lucide/svelte/icons/pause";
@@ -42,13 +44,14 @@
   import Store from "@lucide/svelte/icons/store";
   import Settings from "@lucide/svelte/icons/settings";
   import CloudSun from "@lucide/svelte/icons/cloud-sun";
-  import Sparkles from "@lucide/svelte/icons/sparkles";
+  import Astroid from "@lucide/svelte/icons/astroid";
   import Gamepad from "@lucide/svelte/icons/gamepad-2";
   import Wifi from "@lucide/svelte/icons/wifi";
   import FileText from "@lucide/svelte/icons/file-text";
   import Link from "@lucide/svelte/icons/link";
   import Server from "@lucide/svelte/icons/server";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import MousePointerBan from "@lucide/svelte/icons/mouse-pointer-ban";
   import Palette from "@lucide/svelte/icons/palette";
 
   const NOTIFY: { value: Notify; label: string; Icon: Component }[] = [
@@ -61,10 +64,10 @@
     log: FileText,
     roblox: Gamepad,
     biome: CloudSun,
-    aura: Sparkles,
+    aura: Astroid,
     connection: Wifi,
     merchant: Store,
-    fishing: Fish,
+    fishing: FishingHook,
     afk: Footprints,
     daily: Gift,
     pop: FlaskConical,
@@ -85,7 +88,7 @@
   let merchants = $state<MerchantInfo[]>([]);
   let tab = $state("status");
   // Which way the pages slide: to a tab further right, the new page comes from the right.
-  const ORDER = ["status", "alerts", "fishing", "items", "settings"];
+  const ORDER = ["status", "alerts", "fishing", "items", "settings", "credits"];
   let dir = $state(1);
   let shown = "status";
   function turnTo(next: string) {
@@ -331,12 +334,13 @@
     {/if}
 
     <Tabs.Root bind:value={tab} onValueChange={turnTo} class="flex min-h-0 flex-1 flex-col px-4">
-      <Tabs.List variant="line" class="mb-1 w-full justify-start gap-5">
+      <Tabs.List variant="line" class="mb-1 w-full justify-between">
         <Tabs.Trigger value="status" class={TAB}><Activity /> Status</Tabs.Trigger>
         <Tabs.Trigger value="alerts" class={TAB}><Bell /> Alerts</Tabs.Trigger>
-        <Tabs.Trigger value="fishing" class={TAB}><Fish /> Fishing</Tabs.Trigger>
+        <Tabs.Trigger value="fishing" class={TAB}><FishingHook /> Fishing</Tabs.Trigger>
         <Tabs.Trigger value="items" class={TAB}><Package /> Items</Tabs.Trigger>
         <Tabs.Trigger value="settings" class={TAB}><Settings /> Settings</Tabs.Trigger>
+        <Tabs.Trigger value="credits" class={TAB}><Heart /> Credits</Tabs.Trigger>
       </Tabs.List>
 
       <!-- Status -->
@@ -362,7 +366,7 @@
                 <div class="truncate text-sm font-medium">{status.biome ? title(status.biome) : "—"}</div>
               </div>
             </div>
-            {@render stat(Sparkles, "Aura", auraBody)}
+            {@render stat(Astroid, "Aura", auraBody)}
             {@render stat(Send, "Alerts sent", alertsBody)}
           </div>
 
@@ -479,7 +483,7 @@
             <div class="panel grid grid-cols-2 gap-x-5 px-3 py-0.5">
               <div class="divide-y">
               <div class="flex items-center justify-between py-1">
-                <span class="flex items-center gap-2 text-sm"><Sparkles class="text-muted-foreground size-3.5" />Aura equipped</span>
+                <span class="flex items-center gap-2 text-sm"><Astroid class="text-muted-foreground size-3.5" />Aura equipped</span>
                 {@render notify(config.aura, (v) => (config!.aura = v))}
               </div>
               <div class="flex items-center justify-between py-1">
@@ -570,29 +574,39 @@
           </div>
           <div class="panel flex items-center gap-6 px-3 py-2.5">
             <span class="eyebrow">In game</span>
-            <Label for="rejoin" class="gap-2 font-normal" title="Rejoin your private server after a disconnect, Roblox closing, or fishing getting stuck">
+            <Label for="rejoin" class="gap-2 font-normal {config.clickless ? 'opacity-50' : ''}" title="Rejoin your private server after a disconnect, Roblox closing, or fishing getting stuck">
               <RefreshCw class="text-muted-foreground size-3.5" />Auto-rejoin
-              <Switch id="rejoin" bind:checked={config.auto_rejoin} onCheckedChange={save} />
+              <Switch id="rejoin" bind:checked={config.auto_rejoin} disabled={config.clickless} onCheckedChange={save} />
             </Label>
-            <Label for="afk" class="gap-2 font-normal" title="Jumps every 10 minutes while the macro runs and isn't fishing, so Roblox doesn't kick you for idling">
+            <Label for="afk" class="gap-2 font-normal {config.clickless ? 'opacity-50' : ''}" title="Jumps every 10 minutes while the macro runs and isn't fishing, so Roblox doesn't kick you for idling">
               <Footprints class="text-muted-foreground size-3.5" />Anti-AFK
-              <Switch id="afk" bind:checked={config.anti_afk} onCheckedChange={save} />
+              <Switch id="afk" bind:checked={config.anti_afk} disabled={config.clickless} onCheckedChange={save} />
             </Label>
-            <Label for="daily" class="gap-2 font-normal" title="Claims daily rewards just after midnight UK time, and after joining a server">
+            <Label for="daily" class="gap-2 font-normal {config.clickless ? 'opacity-50' : ''}" title="Claims daily rewards just after midnight UK time, and after joining a server">
               <Gift class="text-muted-foreground size-3.5" />Daily rewards
-              <Switch id="daily" bind:checked={config.daily_rewards} onCheckedChange={save} />
+              <Switch id="daily" bind:checked={config.daily_rewards} disabled={config.clickless} onCheckedChange={save} />
             </Label>
           </div>
           <div class="flex items-center gap-5">
             <Button variant="ghost" size="sm" class="text-muted-foreground" onclick={rerunSetup}>
               <RotateCcw /> Run setup again
             </Button>
-            <Label for="motion" class="ml-auto gap-2 font-normal">
+            <Label for="clickless" class="ml-auto gap-2 font-normal" title="Never touches your keyboard or mouse: no fishing, auto-rejoin, anti-AFK, daily rewards or auto pop. Alerts still work.">
+              <MousePointerBan class="text-muted-foreground size-3.5" />Clickless
+              <Switch id="clickless" bind:checked={config.clickless} onCheckedChange={save} />
+            </Label>
+            <Label for="motion" class="gap-2 font-normal">
               <Gauge class="text-muted-foreground size-3.5" />Reduced animations
               <Switch id="motion" bind:checked={reducedMotion} onCheckedChange={setReduced} />
             </Label>
           </div>
         {/if}
+      </div>
+
+      <!-- Credits -->
+      {:else if tab === "credits"}
+      <div class="flex min-h-0 flex-1 flex-col pt-1 text-sm">
+        <Credits />
       </div>
       {/if}
       </div>

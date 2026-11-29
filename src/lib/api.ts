@@ -30,6 +30,8 @@ export interface Config {
   daily_rewards: boolean;
   /** When a biome starts, use the potions listed for it. */
   auto_pop: boolean;
+  /** Never touch the keyboard or mouse: no fishing, rejoining, anti-AFK, daily rewards or auto pop. */
+  clickless: boolean;
   /** Biome (upper-case game name) -> potions to use when it starts. */
   pop: Record<string, PopPotion[]>;
 }
@@ -53,7 +55,7 @@ export interface Stats {
   days: Record<string, StatsDay>;
 }
 
-/** Potions auto pop can use (as named in the game), from MMacro's list. */
+/** Potions auto pop can use (as named in the game). */
 export const POTIONS = [
   "Heavenly Potion", "Oblivion Potion", "Godlike Potion", "Transcendent Potion", "Godly Potion",
   "Potion of Bound", "Warp Potion", "Jewelry Potion", "Zombie Potion", "Rage Potion", "Diver Potion",
@@ -126,6 +128,8 @@ export const api = {
   testWebhook: (url: string, userId: string) => invoke<void>("test_webhook", { url, userId }),
   /** Opens the folder with the walking routes (written out first if missing). */
   openRoutes: () => invoke<void>("open_routes"),
+  /** Opens an https link in the default browser. */
+  openLink: (url: string) => invoke<void>("open_link", { url }),
   onStatus: (f: (s: Status) => void) => listen<Status>("status", (e) => f(e.payload)),
   getStats: () => invoke<Stats>("get_stats"),
   /** A newer published version (e.g. "0.2.0"), if one was found. */

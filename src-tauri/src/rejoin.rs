@@ -1,6 +1,5 @@
 //! Auto-rejoin: close Roblox, open the private server again, press Play.
-//! (After MMacro's game.rejoin / deeplink, GPL-3.0.) The engine decides when;
-//! this file knows how.
+//! The engine decides when; this file knows how.
 
 use std::process::Command;
 use std::time::Duration;

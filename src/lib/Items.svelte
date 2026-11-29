@@ -88,17 +88,18 @@
       </div>
 
       <div class="panel px-3 pt-2.5 pb-3">
-        <Label for="auto_pop" class="mb-2 gap-2.5 font-normal">
+        <Label for="auto_pop" class="mb-2 gap-2.5 font-normal {config.clickless ? 'opacity-50' : ''}">
           <span class="flex items-center gap-2"><FlaskConical class="text-muted-foreground size-3.5" />Auto pop</span>
           <Switch
             id="auto_pop"
             checked={config.auto_pop}
+            disabled={config.clickless}
             onCheckedChange={(v) => {
               config!.auto_pop = v;
               save();
             }}
           />
-          <span class="text-muted-foreground ml-1 text-xs">uses the potions set for a biome when it starts</span>
+          <span class="text-muted-foreground ml-1 text-xs">{config.clickless ? "off in clickless mode" : "uses the potions set for a biome when it starts"}</span>
         </Label>
 
         <div class="flex flex-col gap-2 {config.auto_pop ? '' : 'opacity-50'}">

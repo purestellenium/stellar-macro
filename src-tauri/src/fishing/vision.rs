@@ -215,7 +215,7 @@ pub fn centred_edge(img: &Img) -> bool {
 }
 
 /// Where a dialogue choice of that colour is (green = a reply, red = Leave), as the centre
-/// of its pixels in the crop, or None. (MMacro's points.choice.)
+/// of its pixels in the crop, or None.
 pub fn choice(img: &Img, green: bool) -> Option<(usize, usize)> {
     let (mut n, mut sx, mut sy) = (0usize, 0usize, 0usize);
     for y in 0..img.h {
@@ -233,7 +233,7 @@ pub fn choice(img: &Img, green: bool) -> Option<(usize, usize)> {
 }
 
 /// Is Collection open? Looks for the thin bright lines around its list buttons, in the
-/// lower part of the list. (MMacro's game.collection_open.)
+/// lower part of the list.
 pub fn collection_open(img: &Img) -> bool {
     if img.h < 6 || img.w == 0 {
         return false;
@@ -248,7 +248,7 @@ pub fn collection_open(img: &Img) -> bool {
     rows >= 3
 }
 
-/// The daily rewards window, judged from its Claim button (MMacro's daily_state):
+/// The daily rewards window, judged from its Claim button:
 /// Some(true) = Claim is lit (green), Some(false) = already claimed (dim green), None = no window.
 pub fn daily(img: &Img) -> Option<bool> {
     let n = img.px.len();

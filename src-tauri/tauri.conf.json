@@ -15,8 +15,8 @@
         "title": "stellar macro",
         "width": 640,
         "height": 420,
-        "minWidth": 640,
-        "minHeight": 420,
+        "resizable": false,
+        "maximizable": false,
         "center": true,
         "visible": false,
         "backgroundColor": "#0c0c0f"

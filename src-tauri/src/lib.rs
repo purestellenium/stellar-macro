@@ -58,7 +58,15 @@ fn get_config(engine: State<Engine>) -> Config {
 #[tauri::command]
 fn save_config(engine: State<Engine>, app: AppHandle, config: Config) -> Result<Config, String> {
     let saved = config::save(config)?;
+    if saved.clickless {
+        // clickless from now on: fishing stops and anything queued is dropped
+        engine.set_fishing(&app, false)?;
+    }
     let mut s = engine.shared.lock().unwrap();
+    if saved.clickless {
+        s.rejoin = None;
+        s.chores.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
     s.config = saved.clone();
     // a cleared webhook can't keep running
     if s.status.running
@@ -104,6 +112,19 @@ fn open_routes() -> Result<(), String> {
     fishing::route::ensure_files().map_err(|e| e.to_string())?;
     std::process::Command::new("explorer").arg(fishing::route::dir()).spawn().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Opens a web page (the Credits links) in the default browser. Only https links.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") || url.chars().any(|c| c.is_whitespace() || c == '"') {
+        return Err("Not a web link".into());
+    }
+    std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", &url])
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// The Stop button: post "Macro stopped" if running, then close the app.
@@ -192,7 +213,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             biomes, merchants, get_config, save_config, check_private_server, get_status, set_running, set_fishing, quit, open_routes,
-            test_webhook, get_stats, updates::update_available, updates::install_update
+            test_webhook, get_stats, open_link, updates::update_available, updates::install_update
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

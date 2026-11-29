@@ -21,9 +21,11 @@ The first release of stellar macro.
 - Anti-AFK: jumps every 10 minutes when you're not fishing
 - Claims daily rewards just after the reset, and after joining a server
 - Auto-rejoin your private server after a disconnect or Roblox closing
+- Clickless mode: never touches your keyboard or mouse, and alerts still work
 
 ### App
 - Reads the Roblox log instead of the screen, so it barely uses any CPU and works at any resolution
 - Live status: current biome, aura and connection, with an activity feed
 - Short setup for your webhook and private server link
 - Updates itself from GitHub Releases
+- Credits tab

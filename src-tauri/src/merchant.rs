@@ -371,8 +371,8 @@ mod tests {
     }
 
     #[test]
-    fn xxh32_matches_mmacro() {
-        // From MMacro's Python xxh32 with Roblox's seed.
+    fn xxh32_matches_reference() {
+        // Checked against a Python xxh32 with Roblox's seed.
         assert_eq!(xxh32(BLOCK_BODY, 0x00C4_E564), 0xBBE7_71E4);
     }
 

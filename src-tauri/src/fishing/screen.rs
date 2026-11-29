@@ -308,7 +308,7 @@ fn uniform(a: f64, b: f64) -> f64 {
     a + (b - a) * rand01()
 }
 
-/// A slightly bowed path to near the target: fast start, long slow finish. (After MMacro's move_path.)
+/// A slightly bowed path to near the target: fast start, long slow finish.
 fn path(start: (i32, i32), end: (i32, i32), jitter: f64, most: usize) -> Vec<(f64, f64)> {
     let (sx, sy) = (start.0 as f64, start.1 as f64);
     let tx = end.0 as f64 + uniform(-jitter, jitter);
@@ -349,7 +349,7 @@ pub fn glide(x: i32, y: i32) -> bool {
     ok
 }
 
-/// Left button down/up. A press carries the pointer's position, as MMacro does.
+/// Left button down/up. A press carries the pointer's position.
 pub fn left(down: bool) -> bool {
     if !down {
         return mouse(MOUSEEVENTF_LEFTUP, 0, 0);
@@ -495,8 +495,8 @@ fn set_clipboard(text: &[u16]) -> bool {
 }
 
 /// Paste text into the focused box, replacing what's there, then put the clipboard
-/// back the way it was (its text, if it had any). (MMacro pastes too: typing drops
-/// characters in Roblox's boxes.)
+/// back the way it was (its text, if it had any). Pasting, because typing drops
+/// characters in Roblox's boxes.
 pub fn paste_text(text: &str) -> bool {
     const CTRL: u16 = 0x11;
     const BACKSPACE: u16 = 0x08;

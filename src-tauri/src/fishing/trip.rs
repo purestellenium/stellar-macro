@@ -1,6 +1,5 @@
 //! A trip to Captain Flarg to sell the fish: respawn, square the camera with
-//! Collection, walk the route, sell every kind, walk back. (After MMacro's
-//! fishing.py `to_spot` / `sell`, GPL-3.0.)
+//! Collection, walk the route, sell every kind, walk back.
 //!
 //! The walks are the route files in `%APPDATA%\StellarMacro\paths` (see route.rs).
 //! Whether the bag is empty is read off the shop's "Sells for N" line with OCR.

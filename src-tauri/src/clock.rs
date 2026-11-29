@@ -60,7 +60,7 @@ fn uk_ahead(t: i64) -> i64 {
 }
 
 /// The game resets daily rewards at midnight UK time; look a minute after, and again a few
-/// times later in case Roblox was busy (as MMacro does).
+/// times later in case Roblox was busy.
 const DAILY_AFTER: i64 = 60;
 const DAILY_AGAIN: [i64; 3] = [5 * 60, 10 * 60, 60 * 60];
 

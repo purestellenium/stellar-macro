@@ -111,7 +111,7 @@ impl Ocr {
 // text is never compared as-is: it's "folded" (look-alikes made one) and matched loosely.
 
 /// Lower case, letters and digits only, look-alikes made one: a/q/0 as o, l/1/|/! as i,
-/// 5 as s, rn as m, vv as w. (MMacro's game.fold.)
+/// 5 as s, rn as m, vv as w.
 pub fn fold(text: &str) -> String {
     let s = text.to_lowercase().replace("rn", "m").replace("vv", "w");
     s.chars()

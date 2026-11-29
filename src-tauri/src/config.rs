@@ -115,6 +115,9 @@ pub struct Config {
     pub daily_rewards: bool,
     /// When a biome starts, use the potions listed for it.
     pub auto_pop: bool,
+    /// Never touch the keyboard or mouse: no fishing, rejoining, anti-AFK, daily rewards
+    /// or auto pop. Alerts still work.
+    pub clickless: bool,
     /// Biome (the game's upper-case name) -> potions to use when it starts.
     pub pop: BTreeMap<String, Vec<PopPotion>>,
 }
@@ -148,6 +151,7 @@ impl Default for Config {
             anti_afk: true,
             daily_rewards: true,
             auto_pop: false,
+            clickless: false,
             pop: BTreeMap::new(),
         }
     }

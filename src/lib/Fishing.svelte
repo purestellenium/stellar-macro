@@ -3,6 +3,7 @@
   import { Switch } from "$lib/components/ui/switch";
   import { Label } from "$lib/components/ui/label";
   import { Button } from "$lib/components/ui/button";
+  import * as Dialog from "$lib/components/ui/dialog";
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import CircleDollarSign from "@lucide/svelte/icons/circle-dollar-sign";
   import Crown from "@lucide/svelte/icons/crown";
@@ -10,6 +11,7 @@
   import Repeat from "@lucide/svelte/icons/repeat";
   import Fish from "@lucide/svelte/icons/fish";
   import FishOff from "@lucide/svelte/icons/fish-off";
+  import FishingHook from "$lib/Hook.svelte";
   import Square from "@lucide/svelte/icons/square";
   import Keyboard from "@lucide/svelte/icons/keyboard";
   import MapPin from "@lucide/svelte/icons/map-pin";
@@ -41,7 +43,14 @@
     return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
   });
 
+  // fishing clicks and presses keys, so it can't start in clickless mode
+  let askClickless = $state(false);
+
   async function toggle() {
+    if (!f?.on && config?.clickless) {
+      askClickless = true;
+      return;
+    }
     busy = true;
     error = "";
     try {
@@ -51,6 +60,20 @@
     } finally {
       busy = false;
     }
+  }
+
+  async function leaveClickless() {
+    if (!config) return;
+    askClickless = false;
+    config.clickless = false;
+    try {
+      // saved now, not after the usual delay, so fishing can start straight away
+      await api.saveConfig($state.snapshot(config));
+    } catch (e) {
+      error = String(e);
+      return;
+    }
+    await toggle();
   }
 
   const counters = $derived([
@@ -143,7 +166,22 @@
     {/if}
     {#if error}<p class="text-destructive text-xs">{error}</p>{/if}
     <Button variant={f?.on ? "secondary" : "default"} disabled={busy} onclick={toggle}>
-      {#if f?.on}<Square /> Stop fishing{:else}<Fish /> Start fishing{/if}
+      {#if f?.on}<Square /> Stop fishing{:else}<FishingHook /> Start fishing{/if}
     </Button>
   </div>
 </div>
+
+<Dialog.Root bind:open={askClickless}>
+  <Dialog.Content class="max-w-sm gap-4 p-5" showCloseButton={false}>
+    <Dialog.Header>
+      <Dialog.Title>Turn off clickless mode?</Dialog.Title>
+      <Dialog.Description>
+        Fishing moves your mouse and presses keys in Roblox, so it can't run in clickless mode.
+      </Dialog.Description>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button variant="ghost" onclick={() => (askClickless = false)}>Cancel</Button>
+      <Button onclick={leaveClickless}><FishingHook /> Turn off and fish</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

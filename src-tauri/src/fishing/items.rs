@@ -35,7 +35,7 @@ impl Item {
 }
 
 /// Search text that finds only the item called `name`: the Inventory search takes Lua patterns,
-/// so `^…$` pins both ends and pattern symbols are escaped. (MMacro's game.exact.)
+/// so `^…$` pins both ends and pattern symbols are escaped.
 fn exact_search(name: &str) -> String {
     let mut s = String::from("^");
     for c in name.to_lowercase().chars() {

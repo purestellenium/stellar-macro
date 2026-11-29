@@ -31,7 +31,7 @@ pub type Chores = Arc<Mutex<VecDeque<Chore>>>;
 const SPACE: u16 = 0x39;
 /// The daily rewards window can take a while to show.
 const DAILY_SHOWS_S: f64 = 10.0;
-/// Between presses of Use (MMacro waits about this long too).
+/// Between presses of Use.
 const USE_GAP_S: f64 = 0.3;
 /// At most this many of one potion per biome.
 pub const MAX_POP: u32 = 50;

@@ -170,7 +170,7 @@ impl Shared {
     /// Ask for a rejoin, if auto-rejoin is on and there's something to come back for.
     fn want_rejoin(&mut self, why: impl Into<String>) {
         let fishing = self.status.fishing.on;
-        if self.config.auto_rejoin && !self.rejoining && self.rejoin.is_none() && (self.status.running || fishing) {
+        if self.config.auto_rejoin && !self.config.clickless && !self.rejoining && self.rejoin.is_none() && (self.status.running || fishing) {
             self.rejoin = Some((why.into(), fishing));
         }
     }
@@ -205,6 +205,9 @@ impl Engine {
         }
         if self.shared.lock().unwrap().status.fishing.on {
             return Ok(self.snapshot());
+        }
+        if self.shared.lock().unwrap().config.clickless {
+            return Err("Clickless mode is on. Turn it off to fish.".into());
         }
         let win = fishing::screen::roblox().ok_or("Open Roblox first (and don't minimise it).")?;
         let opts = {
@@ -389,6 +392,10 @@ impl Engine {
             // The biome you're already in gets its usual alert, right after "Macro started".
             if on && let Some(name) = s.status.biome.clone() {
                 handle(&mut s, &self.webhooks, Event::BiomeStarted { name, previous: None });
+                // ...but no auto pop for a biome that was already up: starting shouldn't grab Roblox
+                if !s.status.fishing.on {
+                    s.chores.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                }
             }
         };
         let snap = self.snapshot();
@@ -799,7 +806,7 @@ pub fn watch_chores(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app: Ap
         let (chores, fishing) = {
             let s = shared.lock().unwrap();
             let fishing = s.status.fishing.on;
-            let active = (s.status.running || fishing) && !s.rejoining;
+            let active = (s.status.running || fishing) && !s.rejoining && !s.config.clickless;
             let now = Instant::now();
             if !active {
                 s.chores.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -817,7 +824,10 @@ pub fn watch_chores(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app: Ap
             // daily rewards: after the reset, and after joining a server (a new log)
             if s.status.log_file != log {
                 log = s.status.log_file.clone();
-                joined = Some(now + DAILY_AFTER_JOIN);
+                joined = active.then(|| now + DAILY_AFTER_JOIN);
+            }
+            if !active {
+                joined = None;
             }
             let reset = crate::clock::unix_now() >= next_daily;
             if reset {
@@ -868,7 +878,7 @@ fn handle(s: &mut Shared, webhooks: &Webhooks, e: Event) {
             // auto pop, whatever the biome's alert is set to
             let busy = running || s.status.fishing.on;
             let listed = cfg.pop.iter().find(|(b, _)| b.eq_ignore_ascii_case(&name)).map(|(_, p)| p);
-            if busy && cfg.auto_pop && let Some(list) = listed.filter(|l| !l.is_empty()) {
+            if busy && cfg.auto_pop && !cfg.clickless && let Some(list) = listed.filter(|l| !l.is_empty()) {
                 let potions = list.iter().map(|p| (p.name.clone(), p.amount)).collect();
                 queue(&s.chores, fishing::Chore::Pop(potions));
             }

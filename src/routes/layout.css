@@ -130,6 +130,22 @@ html [data-select-viewport] {
 	html {
 		@apply font-sans;
 	}
+	/* a hand over anything clickable: buttons, switches, tabs, select triggers and options,
+	   and labels holding a switch (Tailwind 4 leaves buttons on the arrow) */
+	button,
+	[role="button"],
+	[role="option"],
+	[role="tab"],
+	a[href],
+	label:has(button, input[type="checkbox"], input[type="radio"]) {
+		cursor: pointer;
+	}
+	:disabled,
+	[data-disabled],
+	[aria-disabled="true"],
+	label:has(:disabled) {
+		cursor: default;
+	}
 	body {
 		@apply text-foreground;
 		/* the faint grid behind everything */

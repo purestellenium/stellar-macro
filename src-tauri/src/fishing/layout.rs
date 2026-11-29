@@ -1,7 +1,7 @@
 //! Where each part of the fishing UI sits for a given Roblox client size.
 //!
 //! Stored sizes use the measured boxes as they are. Other sizes follow
-//! MMacro's rules: the minigame is placed by client width (lerped across the
+//! these rules: the minigame is placed by client width (lerped across the
 //! stored 16:9 sizes, bottom anchored at 0.797 of the height), and the catch
 //! window is centred and scales by its own width formula.
 
@@ -68,7 +68,7 @@ pub fn part_box(part: Part, cw: i32, ch: i32) -> Rect {
 }
 
 /// A shop-trip button's box in client pixels: as measured at a stored size, else the
-/// nearest stored shape scaled to fit (MMacro's default for these).
+/// nearest stored shape scaled to fit.
 pub fn ui_box(ui: Ui, cw: i32, ch: i32) -> Rect {
     let want = cw as f64 / ch as f64;
     let (sw, sh, boxes) = TRIP_SIZES
