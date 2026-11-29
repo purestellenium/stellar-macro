@@ -23,11 +23,11 @@ type Palette = {
 
 export type Theme = { id: string; name: string; palette: Palette };
 
-const stelle = { bg: "#0c0c0f", card: "#141419", muted: "#1b1b22", border: "#26262e", fg: "#ededf0", mutedFg: "#a0a0aa", red: "#f2555a" };
+const base = { bg: "#0c0c0f", card: "#141419", muted: "#1b1b22", border: "#26262e", fg: "#ededf0", mutedFg: "#a0a0aa", red: "#f2555a" };
 
 export const THEMES: Theme[] = [
-  { id: "stellar", name: "Stellar", palette: { dark: true, ...stelle, accent: "#a58dca" } },
-  { id: "mono", name: "Mono", palette: { dark: true, ...stelle, accent: "#ededf0" } },
+  { id: "stellar", name: "Stellar", palette: { dark: true, ...base, accent: "#a58dca" } },
+  { id: "mono", name: "Mono", palette: { dark: true, ...base, accent: "#ededf0" } },
 
   {
     id: "catppuccin", name: "Catppuccin",

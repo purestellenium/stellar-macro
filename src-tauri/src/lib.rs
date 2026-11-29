@@ -144,7 +144,7 @@ async fn test_webhook(engine: State<'_, Engine>, url: String, user_id: String) -
     }
     let user_id: String = user_id.chars().filter(|c| c.is_ascii_digit()).collect();
     let server = engine.shared.lock().unwrap().config.private_server.clone();
-    let mut post = webhook::Post::new(&url, "Test", "Webhook connected", webhook::GOOD)
+    let mut post = webhook::Post::new(&url, "Test", "Webhook test", webhook::AURA)
         .description("stellar macro alerts will be posted here.")
         .join("Join server", &server);
     if !user_id.is_empty() {

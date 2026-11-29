@@ -16,7 +16,7 @@ pub const FISH: u32 = 0x4FB3D9;
 pub const AURA: u32 = 0xAA8ED6;
 
 const FOOTER: &str = concat!("stellar macro v", env!("CARGO_PKG_VERSION"));
-/// The app icon, as hosted on stelle.codes.
+/// The app icon, for webhook posts.
 const ICON: &str = "https://stelle.codes/stelle-dizzy.png";
 /// Discord's "this message is built from components" flag.
 const IS_COMPONENTS_V2: u32 = 1 << 15;

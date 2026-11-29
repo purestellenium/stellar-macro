@@ -1,11 +1,11 @@
 /**
- * Page slides, like the pages on stelle.codes, and the "Reduced animations"
- * setting. The setting is kept in localStorage; app.html applies it before
- * the first paint as <html data-motion="reduced">, which layout.css uses to
- * cut every CSS animation and transition short.
+ * Page slides, and the "Reduced animations" setting. The setting is kept in
+ * localStorage; app.html applies it before the first paint as
+ * <html data-motion="reduced">, which layout.css uses to cut every CSS
+ * animation and transition short.
  */
 
-/** stelle.codes' easing: cubic-bezier(0.2, 0.8, 0.2, 1). */
+/** The app's easing: cubic-bezier(0.2, 0.8, 0.2, 1). */
 export function ease(t: number) {
   const bez = (a: number, b: number, u: number) => 3 * a * u * (1 - u) ** 2 + 3 * b * u * u * (1 - u) + u ** 3;
   let lo = 0,

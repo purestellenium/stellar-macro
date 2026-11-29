@@ -11,7 +11,7 @@
 {#snippet link(url: string, text: string)}
   <button
     type="button"
-    class="text-foreground hover:text-accent-bright inline-flex items-center gap-0.5 underline decoration-border underline-offset-4 transition-colors hover:decoration-current"
+    class="link inline-flex items-center gap-0.5 leading-tight"
     onclick={() => api.openLink(url)}
   >
     {text}<ArrowUpRight class="size-3" />
