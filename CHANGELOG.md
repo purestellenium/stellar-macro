@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0 - 2026-11-29
+
+### New
+- Auto merchant: when Mari or Jester arrives, uses a Merchant Teleporter, reads their shop and buys what's on your list for them. Their arrival alert waits for the visit, then comes with a screenshot of the shop, what was in stock and what was bought
+- Biome Selector: used whenever it's recharged, while the biome is Normal
+- Strange Controller and Biome Randomizer now work when you aren't fishing too
+
+### Fixes
+- Fishing, the shops, the Inventory and the chat button line up at any Windows display scale (125%, 150% and so on)
+- Pausing stops every mouse and keyboard action at once, including fishing and rejoining
+- If Collection doesn't open, chat is hidden and it tries again
+- A quick tap of F3 stops a chore, not only holding it
+
 ## 0.1.0 - 2026-11-29
 
 The first release of stellar macro.
