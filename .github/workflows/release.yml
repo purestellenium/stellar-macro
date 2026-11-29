@@ -70,11 +70,12 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # ONNX Runtime's build script (via oar-ocr) copies its DLLs into target/<profile>/examples
-      # and fails if that folder doesn't exist yet, which it never does on a fresh runner
+      # ONNX Runtime's build script (via oar-ocr) copies its DLLs into <dir>/examples and
+      # <dir>/deps, and fails if they don't exist yet, which they never do on a fresh runner.
+      # <dir> is target/<profile>, or target/<profile>/build with newer Rust's build layout.
       - name: Make the target folders
         shell: bash
-        run: mkdir -p src-tauri/target/{debug,release}/{deps,examples}
+        run: mkdir -p src-tauri/target/{debug,release}/{,build/}{deps,examples}
 
       - name: Test
         run: |
