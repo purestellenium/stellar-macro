@@ -1,6 +1,7 @@
 # Builds the Windows installer when a version tag like v0.2.0 is pushed, and attaches it
 # (with the updater's latest.json) to a DRAFT GitHub Release. Review the draft, then
-# publish it: only published releases are offered by the in-app updater.
+# publish it: only published releases are offered by the in-app updater. The release
+# notes are the matching "## <version>" section of CHANGELOG.md.
 #
 # Needs the repository secret TAURI_SIGNING_PRIVATE_KEY: the contents of
 # ~/.tauri/stellar-macro-updater.key (it has no password). It signs the update so the app
@@ -36,6 +37,29 @@ jobs:
             exit 1
           fi
 
+      - name: Release notes from CHANGELOG.md
+        id: notes
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # the lines under "## <version> ..." up to the next "## " heading
+          awk -v v="$version" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section for $version"
+            exit 1
+          fi
+          {
+            echo "body<<END_OF_NOTES"
+            cat notes.md
+            echo
+            echo "---"
+            echo
+            echo 'Download the `_x64-setup.exe` below and run it. Already installed? The app updates itself.'
+            echo
+            echo 'The installer isn'"'"'t code-signed, so Windows may show "Windows protected your PC": click **More info → Run anyway**.'
+            echo "END_OF_NOTES"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: oven-sh/setup-bun@v2
 
       - uses: dtolnay/rust-toolchain@stable
@@ -60,10 +84,7 @@ jobs:
           tauriScript: bun tauri
           tagName: ${{ github.ref_name }}
           releaseName: stellar macro ${{ github.ref_name }}
-          releaseBody: |
-            Download the `_x64-setup.exe` below and run it. Already installed? The app updates itself.
-
-            The installer isn't code-signed, so Windows may show "Windows protected your PC": click **More info → Run anyway**.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
           # the updater reads signatures from latest.json; .sig files would only clutter the downloads
