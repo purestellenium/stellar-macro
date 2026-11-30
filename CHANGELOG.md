@@ -25,7 +25,7 @@ The first release of stellar macro.
 
 ### Alerts
 - Biome alerts to a Discord webhook, set per biome to Off, Message or Ping
-- Glitched, Dreamspace and Cyberspace always ping @everyone, with a screenshot of the game so you can check it
+- Glitched, Dreamspace and Cyberspace always ping `@everyone`, with a screenshot of the game so you can check it
 - Aura alerts when your equipped aura changes
 - Merchant alerts for every visit from Mari, Jester and Rin
 - Disconnect, kick and Roblox-closed alerts
