@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 - 2026-11-29
+
+### Fixes
+- After anti-AFK and other jobs in Roblox, the window you were using comes back to the front
+- "Used a Biome Randomizer" and "Used a Strange Controller" now come before the alert for the biome they bring
+
 ## 0.2.0 - 2026-11-29
 
 ### New
