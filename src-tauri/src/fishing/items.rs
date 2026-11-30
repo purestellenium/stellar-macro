@@ -6,7 +6,7 @@
 //! holds them while a rare biome is up so a Biome Randomizer never throws one away.
 
 use super::boxes::Ui;
-use super::{screen, vision, Ev, Fisher, R};
+use super::{screen, vision, Done, Ev, Fisher, R};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,7 +97,11 @@ impl Fisher<'_> {
         let found = self.search(item.name())?;
         if found {
             self.ui_click(Ui::ItemSlot, 0.4)?;
-            self.ui_click(Ui::Use, 0.6)?;
+            self.ui_click(Ui::Use, 0.0)?;
+            // say so now: a Biome Randomizer's new biome shows in the log straight away, and
+            // its alert shouldn't beat this one
+            self.tell(Ev::Chore(Done::Used(item, true)));
+            self.nap(0.6)?;
         }
         self.ui_click(Ui::InventoryClose, 0.4)?;
         Ok(found)

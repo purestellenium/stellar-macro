@@ -37,6 +37,8 @@ pub enum Done {
     Selected(String, Selected),
     /// The item, and whether there was one to use.
     Used(Item, bool),
+    /// Already told to the app as it happened (an item, the moment Use was pressed).
+    Reported,
 }
 
 pub type Chores = Arc<Mutex<VecDeque<Chore>>>;
@@ -62,7 +64,7 @@ impl Fisher<'_> {
             Chore::Pop(potions) => self.pop(&potions).map(Done::Popped),
             Chore::Merchant { merchant, wanted } => self.visit_merchant(&wanted).map(|v| Done::Merchant(merchant, v)),
             Chore::Select(biome) => self.select_biome(&biome).map(|s| Done::Selected(biome, s)),
-            Chore::Use(item) => self.use_item(item).map(|found| Done::Used(item, found)),
+            Chore::Use(item) => self.use_item(item).map(|found| if found { Done::Reported } else { Done::Used(item, false) }),
         }
     }
 

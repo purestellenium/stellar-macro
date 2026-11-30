@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -26,7 +26,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClientRect, GetCursorPos, GetWindowRect, GetForegroundWindow, GetMessageW, PostThreadMessageW, MSG, WM_HOTKEY,
     WM_QUIT, GetSystemMetrics, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SetForegroundWindow, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    IsWindow, IsWindowVisible, BringWindowToTop, SetForegroundWindow, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
     SM_YVIRTUALSCREEN,
 };
 
@@ -120,14 +120,7 @@ impl Window {
 
     /// Bring Roblox to the front. False if Windows won't.
     pub fn focus(&self) -> bool {
-        for _ in 0..5 {
-            if self.in_front() {
-                return true;
-            }
-            unsafe { SetForegroundWindow(self.hwnd) };
-            std::thread::sleep(Duration::from_millis(120));
-        }
-        self.in_front()
+        bring_to_front(self.hwnd)
     }
 
     /// Windows' display scale for the window (1.25 at 125%). Roblox's top bar grows with it;
@@ -143,11 +136,34 @@ pub fn foreground() -> HWND {
     unsafe { GetForegroundWindow() }
 }
 
-/// Put a window back in front. Best effort.
-pub fn set_foreground(hwnd: HWND) {
-    if !hwnd.is_null() {
-        unsafe { SetForegroundWindow(hwnd) };
+/// Put a window back in front (after a quick job in Roblox). False if it's gone or
+/// Windows won't.
+pub fn set_foreground(hwnd: HWND) -> bool {
+    !hwnd.is_null() && unsafe { IsWindow(hwnd) } != 0 && bring_to_front(hwnd)
+}
+
+/// Bring a window to the front, a few tries. Windows often refuses a plain
+/// SetForegroundWindow from a background app (it flashes the taskbar button instead), but
+/// allows it while this thread shares input with the window in front now.
+fn bring_to_front(hwnd: HWND) -> bool {
+    for _ in 0..5 {
+        unsafe {
+            let front = GetForegroundWindow();
+            if front == hwnd {
+                return true;
+            }
+            let me = GetCurrentThreadId();
+            let theirs = if front.is_null() { 0 } else { GetWindowThreadProcessId(front, std::ptr::null_mut()) };
+            let attached = theirs != 0 && theirs != me && AttachThreadInput(me, theirs, 1) != 0;
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+            if attached {
+                AttachThreadInput(me, theirs, 0);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(120));
     }
+    unsafe { GetForegroundWindow() == hwnd }
 }
 
 /// A screenshot of part of the screen, as RGB.

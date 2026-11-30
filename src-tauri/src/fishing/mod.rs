@@ -173,8 +173,9 @@ pub fn run(
 }
 
 /// Do a chore now, outside fishing (which does its own between casts). Brings Roblox to the
-/// front for it, then gives the front back to whatever had it.
-pub fn run_chore(chore: Chore) -> Result<Done, String> {
+/// front for it, then gives the front back to whatever had it. `on` hears what happens along
+/// the way (an item reports itself the moment it's used).
+pub fn run_chore(chore: Chore, on: impl FnMut(Ev)) -> Result<Done, String> {
     let Ok(_driving) = DRIVING.try_lock() else { return Err("busy fishing".into()) };
     let win = screen::roblox().ok_or("Roblox isn't open")?;
     let before = screen::foreground();
@@ -184,7 +185,7 @@ pub fn run_chore(chore: Chore) -> Result<Done, String> {
     let flag = f3.clone();
     let _stop_key = screen::hotkey(VK_STOP, move || flag.store(true, Ordering::SeqCst));
     let idle: Chores = Default::default();
-    let mut f = Fisher::new(win, no, f3, idle, Options::default(), Box::new(|_| {}));
+    let mut f = Fisher::new(win, no, f3, idle, Options::default(), Box::new(on));
     let out = f.chore(chore).map_err(|e| match e {
         Stopped::Gave(why) => why,
         Stopped::ByKey => "stopped with F3".into(),

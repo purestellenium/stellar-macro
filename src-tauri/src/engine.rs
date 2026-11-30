@@ -826,6 +826,7 @@ fn chore_done(s: &mut Shared, webhooks: &Webhooks, done: fishing::Done) {
             }
         }
         fishing::Done::Merchant(name, visit) => merchant_done(s, webhooks, &name, visit),
+        fishing::Done::Reported => {}
         fishing::Done::Used(item, used) => {
             let i = item.index();
             // found or not, look again after the cooldown
@@ -1010,7 +1011,14 @@ pub fn watch_chores(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app: Ap
             continue;
         }
         let Some(chore) = chores.lock().unwrap_or_else(|e| e.into_inner()).pop_front() else { continue };
-        match fishing::run_chore(chore.clone()) {
+        let told = |ev: fishing::Ev| {
+            if let fishing::Ev::Chore(done) = ev {
+                let mut s = shared.lock().unwrap();
+                chore_done(&mut s, &webhooks, done);
+                let _ = app.emit("status", &s.status);
+            }
+        };
+        match fishing::run_chore(chore.clone(), told) {
             Ok(done) => {
                 let mut s = shared.lock().unwrap();
                 chore_done(&mut s, &webhooks, done);
