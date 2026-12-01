@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.2 - 2026-11-30
+
+### New
+- Setup asks which mouse and keyboard features to use (auto rejoin, anti-AFK, daily rewards, or clickless), which merchants to hear about, and what auto merchant should buy
+- Check for updates from the Credits tab
+- Merchant alerts after an auto merchant visit list the stock in their own section
+- Starting fishing starts the macro too
+
+### Fixes
+- Auto merchant talks to the merchant right after teleporting, and tries other camera angles if the merchant can't be seen
+- Daily rewards are claimed after joining a server even if the macro was paused when you joined
+- Switches are square, like the rest of the app
+
 ## 0.2.1 - 2026-11-29
 
 ### Fixes
