@@ -132,6 +132,8 @@ pub struct Status {
     pub fishing: FishingStatus,
 }
 
+/// Fishing's counts add up across every run since the app opened, so stopping and
+/// starting again carries on from where it was.
 #[derive(Serialize, Clone, Default)]
 pub struct FishingStatus {
     pub on: bool,
@@ -140,7 +142,10 @@ pub struct FishingStatus {
     pub lost: u32,
     /// Trips to Captain Flarg to sell.
     pub trips: u32,
+    /// When the current run started (None when off).
     pub started_at: Option<u64>,
+    /// Time fished in earlier runs, in ms (the current run comes on top).
+    pub ran_ms: u64,
     /// What it's doing right now, e.g. "Waiting for a bite".
     pub state: String,
 }
@@ -245,12 +250,11 @@ impl Engine {
         *self.fishing_stop.lock().unwrap() = Some(stop.clone());
         {
             let mut s = self.shared.lock().unwrap();
-            s.status.fishing = FishingStatus {
-                on: true,
-                started_at: Some(now_ms()),
-                state: "Starting".into(),
-                ..Default::default()
-            };
+            // the counts and time carry on from earlier runs
+            let f = &mut s.status.fishing;
+            f.on = true;
+            f.started_at = Some(now_ms());
+            f.state = "Starting".into();
             s.feed("fishing", "Fishing started. Press F3 to stop");
             if config::valid_webhook(&s.config.webhook_url) {
                 let mut post = Post::new(&s.config.webhook_url, "Fishing", "Fishing started", webhook::GOOD).small();
@@ -306,12 +310,14 @@ impl Engine {
                 let why = fishing::run(win, stop, chores, opts, tell);
                 let mut s = shared.lock().unwrap();
                 let f = &mut s.status.fishing;
-                let started = f.started_at;
+                if let Some(t) = f.started_at.take() {
+                    f.ran_ms += now_ms().saturating_sub(t);
+                }
                 f.on = false;
-                f.started_at = None;
                 f.state.clear();
+                // totals since the app opened
                 let (caught, away, trips) = (f.caught, f.failed + f.lost, f.trips);
-                let ran = started.map(|t| now_ms().saturating_sub(t) / 1000);
+                let ran = (f.ran_ms > 0).then_some(f.ran_ms / 1000);
                 // a small summary when you stop it (giving up gets its own alert below)
                 if !matches!(why, fishing::Stopped::Gave(_)) && config::valid_webhook(&s.config.webhook_url) {
                     let mut post = Post::new(&s.config.webhook_url, "Fishing", "Fishing stopped", webhook::BAD)
@@ -765,12 +771,13 @@ fn arrival_post(s: &Shared, m: &merchant::Merchant, at: u64, stock: Option<&[Str
         .join("Join server", &s.config.private_server)
 }
 
-/// A "Stock" section: each item the shop showed, in code.
+/// A "Stock" section: each item the shop showed, in code. Nothing read: just says so,
+/// without the section.
 fn with_stock(mut post: Post, stock: &[String]) -> Post {
-    post = post.line("**Stock**");
     if stock.is_empty() {
-        return post.line("couldn't read the shop");
+        return post.line("Couldn't read the shop");
     }
+    post = post.line("**Stock**");
     for item in stock {
         // names come from MERCHANT_ITEMS (or the buy list), never raw OCR text
         post = post.line(format!("`{}`", item.replace('`', "")));

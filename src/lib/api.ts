@@ -109,7 +109,10 @@ export interface FishingStatus {
   lost: number;
   /** Trips to Captain Flarg to sell. */
   trips: number;
+  /** When the current run started; null when off. */
   started_at: number | null;
+  /** Time fished in earlier runs since the app opened, in ms. */
+  ran_ms: number;
   /** What it's doing now, e.g. "Waiting for a bite"; empty when off. */
   state: string;
 }

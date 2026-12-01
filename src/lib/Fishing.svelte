@@ -34,9 +34,11 @@
     return () => clearInterval(t);
   });
 
+  // every run since the app opened, this one included
   const elapsed = $derived.by(() => {
-    if (!f?.started_at) return "—";
-    const s = Math.max(0, Math.floor((now - f.started_at) / 1000));
+    const ms = (f?.ran_ms ?? 0) + (f?.started_at ? Math.max(0, now - f.started_at) : 0);
+    if (!ms) return "—";
+    const s = Math.floor(ms / 1000);
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
     const pad = (n: number) => String(n).padStart(2, "0");
