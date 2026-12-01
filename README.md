@@ -1,7 +1,4 @@
-<h1 align="center">
-  <img src="./src-tauri/icons/icon.png" alt="logo" width="200" />
-  <br />stellar macro
-</h1>
+<h1 align="center"><img src="./src-tauri/icons/icon.png" alt="logo" height="30" />  stellar macro</h1>
 <h3 align="center">the all-in-one Sol's RNG macro.</h3>
 
 <p align="center"><i>biomes, auras, merchants, fishing, and more - in one small exe.</i></p>
