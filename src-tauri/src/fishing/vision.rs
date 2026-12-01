@@ -214,22 +214,65 @@ pub fn centred_edge(img: &Img) -> bool {
     light[..7].iter().cloned().fold(0.0, f64::max) >= 0.9 && light[7..].iter().cloned().fold(0.0, f64::max) <= 0.3
 }
 
+/// Cells the matching pixels are grouped in, and how many cells apart still count as the
+/// same patch (the gaps between letters and brackets).
+const PATCH_CELL: usize = 6;
+const PATCH_GAP: usize = 2;
+/// Fewer matching pixels than this in the biggest patch: no choice there.
+const CHOICE_MIN: usize = 30;
+
 /// Where a dialogue choice of that colour is (green = a reply, red = Leave), as the centre
-/// of its pixels in the crop, or None.
+/// of the biggest patch of that colour in the crop, or None. Only the biggest patch, so
+/// scenery showing through the gaps (a red portal, sunlit grass) can't drag the click off
+/// the button.
 pub fn choice(img: &Img, green: bool) -> Option<(usize, usize)> {
-    let (mut n, mut sx, mut sy) = (0usize, 0usize, 0usize);
+    if img.w == 0 || img.h == 0 {
+        return None;
+    }
+    let (cw, ch) = (img.w.div_ceil(PATCH_CELL), img.h.div_ceil(PATCH_CELL));
+    // per cell: matching pixels, and the sums of their x and y
+    let mut cells = vec![(0usize, 0usize, 0usize); cw * ch];
     for y in 0..img.h {
         for x in 0..img.w {
             let [r, g, b] = rgb(img.at(x, y));
             let (main, a, c) = if green { (g, r, b) } else { (r, g, b) };
             if main >= 120 && main > a + 40 && main > c + 40 {
-                n += 1;
-                sx += x;
-                sy += y;
+                let cell = &mut cells[(y / PATCH_CELL) * cw + x / PATCH_CELL];
+                cell.0 += 1;
+                cell.1 += x;
+                cell.2 += y;
             }
         }
     }
-    (n >= 30).then(|| (sx / n, sy / n))
+    // join cells within PATCH_GAP of each other into patches; keep the one with most pixels
+    let mut seen = vec![false; cw * ch];
+    let mut best = (0usize, 0usize, 0usize);
+    for start in 0..cells.len() {
+        if seen[start] || cells[start].0 == 0 {
+            continue;
+        }
+        seen[start] = true;
+        let (mut patch, mut todo) = ((0usize, 0usize, 0usize), vec![start]);
+        while let Some(i) = todo.pop() {
+            let (n, sx, sy) = cells[i];
+            patch = (patch.0 + n, patch.1 + sx, patch.2 + sy);
+            let (cx, cy) = (i % cw, i / cw);
+            for ny in cy.saturating_sub(PATCH_GAP)..(cy + PATCH_GAP + 1).min(ch) {
+                for nx in cx.saturating_sub(PATCH_GAP)..(cx + PATCH_GAP + 1).min(cw) {
+                    let j = ny * cw + nx;
+                    if !seen[j] && cells[j].0 > 0 {
+                        seen[j] = true;
+                        todo.push(j);
+                    }
+                }
+            }
+        }
+        if patch.0 > best.0 {
+            best = patch;
+        }
+    }
+    let (n, sx, sy) = best;
+    (n >= CHOICE_MIN).then(|| (sx / n, sy / n))
 }
 
 /// Is Collection open? Looks for the thin bright lines around its list buttons, in the
@@ -328,6 +371,26 @@ mod tests {
         let (rx, _) = choice(&shot, false).unwrap();
         assert!(gx < 30 && rx > 70);
         assert!(choice(&img(100, 20, |_, _| [20, 20, 20]), true).is_none());
+    }
+
+    #[test]
+    fn choice_ignores_smaller_scenery_patches() {
+        // a red button (x 120..180) and a smaller red patch of scenery at the left edge
+        let shot = img(200, 20, |x, y| {
+            if (120..180).contains(&x) && (4..16).contains(&y) {
+                [240, 64, 64]
+            } else if x < 15 {
+                [230, 30, 30]
+            } else {
+                [20, 20, 20]
+            }
+        });
+        let (x, y) = choice(&shot, false).unwrap();
+        assert!((145..=155).contains(&x) && (8..=12).contains(&y), "clicked {x},{y}, not the button");
+        // letters a few pixels apart are still one button
+        let word = img(200, 20, |x, y| if (60..140).contains(&x) && x % 10 < 6 && (5..15).contains(&y) { [48, 240, 48] } else { [20, 20, 20] });
+        let (x, _) = choice(&word, true).unwrap();
+        assert!((95..=105).contains(&x), "split the word: {x}");
     }
 
     #[test]

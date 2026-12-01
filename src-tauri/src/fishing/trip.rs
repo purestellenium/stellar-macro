@@ -139,7 +139,10 @@ impl Fisher<'_> {
         self.choice(true).is_some() && self.choice(false).is_some()
     }
 
-    /// Wait for Flarg's choices, pressing E once more if they don't come.
+    /// Wait for Flarg's choices, pressing E once more if they don't come. With the text
+    /// reader loaded (selling) it reads "Sell Fish" off the buttons; colours alone can be
+    /// fooled by sunlit grass behind a dialogue that isn't up yet. Without it, both colours
+    /// (green Open Shop and red Leave) have to show.
     fn talked(&self) -> R<bool> {
         for go in 0..2 {
             if go == 1 {
@@ -150,13 +153,21 @@ impl Fisher<'_> {
             }
             let end = Instant::now() + Duration::from_secs_f64(TALK_WAIT_S);
             while Instant::now() < end {
-                if self.choice(true).is_some() || self.choice(false).is_some() {
+                if self.choices_up() {
+                    self.nap(0.3)?; // the choices finish fading in, or the first click is lost
                     return Ok(true);
                 }
                 self.nap(0.1)?;
             }
         }
         Ok(false)
+    }
+
+    fn choices_up(&self) -> bool {
+        match self.ocr {
+            Some(_) => ocr::fuzzy_has(&self.read(self.ui_rect(Ui::Choices)), "sell"),
+            None => self.dialogue_up(),
+        }
     }
 
     /// Press Leave until the dialogue is gone; `skip` clicks "Click to skip" first.
@@ -188,9 +199,8 @@ impl Fisher<'_> {
     /// Sell All for each kind of fish till the first slot sells for nothing. Returns the
     /// kinds sold.
     fn sell(&mut self) -> R<u32> {
-        self.ui_click(Ui::FirstChoice, 0.4)?; // the first choice is Sell Fish
-        self.leave_dialogue(false)?; // the dialogue covers the shop till Leave
-        self.nap(1.0)?;
+        self.ui_click(Ui::FirstChoice, 0.4)?; // the middle of the choices: Sell Fish
+        self.nap(1.0)?; // the shop opens over the dialogue (no Leave: a missed click would leave)
         self.ui_click(Ui::SellTab, 0.2)?;
         let mut sold = 0;
         while sold < SELL_MAX {
