@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3 - 2026-12-01
+
+### Fixes
+- Selling at Captain Flarg no longer presses Leave instead of Sell Fish: it waits for his choices to show (sunlit grass behind them could look like they were up) and doesn't press Leave after Sell Fish
+- Dialogue buttons found by colour are clicked in their middle even with scenery of the same colour behind them
+
 ## 0.2.2 - 2026-11-30
 
 ### New
