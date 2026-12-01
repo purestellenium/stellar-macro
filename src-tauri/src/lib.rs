@@ -226,7 +226,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             biomes, merchants, merchant_items, drives, get_config, save_config, check_private_server, get_status, set_running, set_fishing, quit, open_routes,
-            test_webhook, get_stats, open_link, updates::update_available, updates::install_update
+            test_webhook, get_stats, open_link, updates::update_available, updates::check_update, updates::install_update
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

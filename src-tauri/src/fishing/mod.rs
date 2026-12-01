@@ -137,6 +137,7 @@ pub fn press_play() -> bool {
 pub fn release() {
     screen::key(VK_O, false);
     screen::left(false);
+    screen::right(false);
 }
 
 /// Pausing the macro: stop everything that drives the mouse or keyboard (fishing, chores,

@@ -156,6 +156,8 @@ export const api = {
   getStats: () => invoke<Stats>("get_stats"),
   /** A newer published version (e.g. "0.2.0"), if one was found. */
   updateAvailable: () => invoke<string | null>("update_available"),
+  /** Check GitHub now: the newer version, or null if up to date. */
+  checkUpdate: () => invoke<string | null>("check_update"),
   /** Download and install the update, then restart. */
   installUpdate: () => invoke<void>("install_update"),
   onUpdate: (f: (version: string | null) => void) => listen<string | null>("update", (e) => f(e.payload)),

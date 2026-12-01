@@ -3,11 +3,12 @@
   import { backOut } from "svelte/easing";
   import { pan } from "$lib/motion";
   import { THEMES, applyTheme, currentTheme } from "$lib/themes";
-  import { api, WEBHOOK_RE, title, type BiomeInfo, type Config, type Notify } from "$lib/api";
+  import { api, WEBHOOK_RE, title, type BiomeInfo, type Config, type MerchantInfo, type Notify } from "$lib/api";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import * as RadioGroup from "$lib/components/ui/radio-group";
+  import { Switch } from "$lib/components/ui/switch";
   import Check from "@lucide/svelte/icons/check";
   import Send from "@lucide/svelte/icons/send";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
@@ -21,9 +22,12 @@
     onfinish,
   }: { config: Config; biomes: BiomeInfo[]; onfinish: (start: boolean) => void } = $props();
 
-  const STEPS = ["welcome", "webhook", "server", "pings", "theme", "done"] as const;
+  const STEPS = ["welcome", "webhook", "server", "pings", "control", "merchants", "buy", "theme", "done"] as const;
   /** The steps that ask for something, shown as progress dots. */
-  const ASKS = ["webhook", "server", "pings", "theme"] as const;
+  const ASKS = ["webhook", "server", "pings", "control", "merchants", "buy", "theme"] as const;
+  /** The steps this time round: what to buy only with auto merchant on. */
+  const steps = $derived(STEPS.filter((s) => s !== "buy" || (config.auto_merchant && !config.clickless)));
+  const asks = $derived(ASKS.filter((s) => steps.includes(s)));
 
   let step = $state(0);
   let theme = $state(currentTheme());
@@ -41,24 +45,79 @@
       : "rare",
   );
 
+  /** What the macro does with your mouse and keyboard, each with its own switch. */
+  const HANDS = [
+    ["auto_rejoin", "Auto rejoin", "Rejoins your server after a disconnect or crash."],
+    ["anti_afk", "Anti-AFK", "Jumps every 10 minutes so you aren't kicked for idling."],
+    ["daily_rewards", "Daily rewards", "Claims them after joining and at the daily reset."],
+  ] as const;
+
+  let merchants = $state<MerchantInfo[]>([]);
+  api.merchants().then((m) => (merchants = m)).catch(() => {});
+  /** What a merchant's alert is when switched on here: what it was, or its usual. */
+  const usual = (name: string): Notify => (name === "Jester" ? "ping" : "message");
+  const alertOn = (name: string) => (config.merchants[name] ?? "off") !== "off";
+  function setAlert(name: string, on: boolean) {
+    config.merchants = { ...config.merchants, [name]: on ? usual(name) : "off" };
+  }
+  /** What each merchant sells, as named in the shop, and what's picked to start with. */
+  const SELLS: Record<string, { items: string[]; starter: string[] }> = {
+    Mari: {
+      items: ["Void Coin", "Lucky Penny", "Gear A", "Gear B", "Mixed Potion", "Lucky Potion", "Lucky Potion L",
+        "Lucky Potion XL", "Speed Potion", "Speed Potion L", "Speed Potion XL", "Fortune Spoid I",
+        "Fortune Spoid II", "Fortune Spoid III"],
+      starter: ["Void Coin", "Lucky Penny", "Fortune Spoid III"],
+    },
+    Jester: {
+      items: ["Oblivion Potion", "Heavenly Potion", "Potion of Bound", "Strange Potion I", "Strange Potion II",
+        "Random Potion Sack", "Stella's Star", "Stella's Candle", "Rune of Wind", "Rune of Frost",
+        "Rune of Rainstorm", "Rune of Hell", "Rune of Galaxy", "Rune of Corruption", "Rune of Nothing",
+        "Rune of Everything", "Merchant Tracker"],
+      starter: ["Oblivion Potion", "Heavenly Potion"],
+    },
+  };
+  const buying = (merchant: string, item: string) => !!config.buy[merchant]?.some((b) => b.name === item);
+  function toggleBuy(merchant: string, item: string) {
+    const list = config.buy[merchant] ?? [];
+    const next = buying(merchant, item) ? list.filter((b) => b.name !== item) : [...list, { name: item, amount: null }];
+    const { [merchant]: _, ...rest } = config.buy;
+    config.buy = next.length ? { ...rest, [merchant]: next } : rest;
+  }
+  /** Auto merchant switched on: a starter list for anyone without one. */
+  function setAuto(on: boolean) {
+    config.auto_merchant = on;
+    if (!on) return;
+    for (const [name, { starter }] of Object.entries(SELLS)) {
+      if (!config.buy[name]?.length) config.buy = { ...config.buy, [name]: starter.map((i) => ({ name: i, amount: null })) };
+    }
+  }
+
   const HEADINGS = {
     theme: "How should it look?",
     webhook: "Where should alerts go?",
     server: "Where can people join you?",
     pings: "What should you hear about?",
+    control: "Can it use your mouse and keyboard?",
+    merchants: "Which merchants?",
+    buy: "What should auto merchant buy?",
   };
   const DESCRIPTIONS = {
     theme: "Pick a theme. You can change it any time in Settings.",
     webhook: "Paste a Discord webhook. Alerts are posted to its channel.",
     server: "Paste your private server link. It goes on every biome alert.",
     pings: "You can change any biome later in the Biomes tab.",
+    control: "Only while the macro or fishing runs. Pausing stops every click and key press.",
+    merchants: "Get an alert when they arrive. You can change this later.",
+    buy: "As many as it can of each. Set amounts in the Items tab.",
   };
   const HELP = {
     webhook: "Edit Channel → Integrations → Webhooks → New Webhook → Copy Webhook URL",
     server: "Sol's RNG page → Servers → your private server → Copy link",
   };
 
-  const current = $derived(STEPS[step]);
+  const current = $derived(steps[step]);
+  /** Steps with a single field: info on top, the field under it. The rest go side by side. */
+  const stacked = $derived(current === "webhook" || current === "server" || current === "buy");
   const webhookOk = $derived(WEBHOOK_RE.test(config.webhook_url.replace(/\s/g, "")));
   const serverOk = $derived(!!config.private_server && serverChecked === config.private_server && serverError === null);
   const canNext = $derived(current === "webhook" ? webhookOk : current === "server" ? serverOk : true);
@@ -84,7 +143,7 @@
   function go(delta: number) {
     if (delta > 0 && !canNext) return;
     dir = delta;
-    step = Math.min(STEPS.length - 1, Math.max(0, step + delta));
+    step = Math.min(steps.length - 1, Math.max(0, step + delta));
   }
 
   async function sendTest() {
@@ -118,13 +177,13 @@
 
 <div class="relative flex h-full flex-col overflow-hidden">
   <!-- top bar: progress, only while asking -->
-  <div class="flex h-12 shrink-0 items-center px-4">
-    {#if ASKS.includes(current as (typeof ASKS)[number])}
+  <div class="flex h-10 shrink-0 items-center px-4">
+    {#if asks.includes(current as (typeof ASKS)[number])}
       <div class="absolute left-1/2 flex -translate-x-1/2 gap-1.5" transition:fade={{ duration: 150 }}>
-        {#each ASKS as s (s)}
+        {#each asks as s (s)}
           <div
             class="h-1.5 transition-all duration-300
-              {s === current ? 'bg-primary w-5' : STEPS.indexOf(s) < step ? 'bg-primary w-1.5' : 'bg-muted w-1.5'}"
+              {s === current ? 'bg-primary w-5' : steps.indexOf(s) < step ? 'bg-primary w-1.5' : 'bg-muted w-1.5'}"
           ></div>
         {/each}
       </div>
@@ -134,7 +193,7 @@
   <div class="grid min-h-0 flex-1 overflow-hidden">
     {#key step}
       <section
-        class="col-start-1 row-start-1 flex min-h-0 flex-col items-center justify-center overflow-y-auto px-10 pb-2"
+        class="col-start-1 row-start-1 flex min-h-0 flex-col items-center justify-center overflow-y-auto px-8"
         in:pan={{ from: dir }}
         out:pan={{ from: -dir }}
       >
@@ -159,12 +218,13 @@
             </span>
             You're all set
           </h1>
-          <p class="text-muted-foreground mt-2 text-sm">
+          <p class="text-muted-foreground mt-2 text-center text-sm">
             Keep stellar macro open while you play. Next time {title(sample.name)} shows up, you'll get this:
           </p>
 
+          <div class="mt-4 grid w-full max-w-xl grid-cols-[minmax(0,1fr)_12rem] items-center gap-5">
           <!-- what an alert looks like in Discord -->
-          <div class="mt-5 w-full max-w-sm">
+          <div>
             <div class="text-muted-foreground mb-1 text-xs">@everyone</div>
             <div class="bg-card border-border flex border">
               <div class="w-1 shrink-0" style="background:{sample.color}"></div>
@@ -185,13 +245,37 @@
             </div>
           </div>
 
+          <ul class="text-muted-foreground list-disc space-y-1.5 pl-4 text-xs leading-relaxed">
+            {#if !config.clickless}
+              <li>Keep Roblox open, not minimised. Behind other windows is fine.</li>
+              <li>F3 stops fishing. Pausing stops every click and key press.</li>
+              <li>Clickless mode (alerts only) is at the bottom of the main screen.</li>
+            {:else}
+              <li>Clickless mode is on: alerts only. Its switch is at the bottom of the main screen.</li>
+              <li>Fishing, auto merchant and items need it off.</li>
+            {/if}
+          </ul>
+          </div>
 
         {:else}
-          <div class="flex w-full max-w-md flex-col">
-            <h1 class="text-2xl font-semibold tracking-tight">{HEADINGS[current]}</h1>
-            <p class="text-muted-foreground mt-1.5 text-sm">{DESCRIPTIONS[current]}</p>
+          <!-- what and why on the left, the options on the right (or above and below, for one field) -->
+          <div
+            class={stacked
+              ? `flex w-full flex-col ${current === "buy" ? "gap-3" : "max-w-md gap-6"}`
+              : "grid w-full grid-cols-[11rem_minmax(0,1fr)] items-center gap-6"}
+          >
+            <div class="flex flex-col">
+              <h1 class="{stacked && current !== 'buy' ? 'text-2xl' : 'text-xl leading-tight'} font-semibold tracking-tight">{HEADINGS[current]}</h1>
+              <p class="text-muted-foreground {stacked ? 'mt-1.5' : 'mt-2 leading-relaxed'} text-sm">{DESCRIPTIONS[current]}</p>
+              {#if !stacked && current in HELP}
+                <p class="text-muted-foreground mt-3 flex min-w-0 gap-1.5 text-xs leading-relaxed">
+                  <Info class="mt-px size-3.5 shrink-0" />
+                  <span>{HELP[current as keyof typeof HELP]}</span>
+                </p>
+              {/if}
+            </div>
 
-            <div class="mt-6">
+            <div>
               {#if current === "webhook"}
                 <div class="flex gap-2">
                   <Input
@@ -233,6 +317,74 @@
                   {/if}
                 </p>
 
+              {:else if current === "control"}
+                <div class="flex flex-col gap-2 {config.clickless ? 'opacity-50' : ''}">
+                  {#each HANDS as [key, head, body] (key)}
+                    <Label for="w-{key}" class="items-start gap-2.5 font-normal">
+                      <Switch id="w-{key}" class="mt-px" bind:checked={config[key]} disabled={config.clickless} />
+                      <span class="flex flex-col gap-0.5">
+                        <span class="text-sm">{head}</span>
+                        <span class="text-muted-foreground text-xs leading-relaxed">{body}</span>
+                      </span>
+                    </Label>
+                  {/each}
+                </div>
+                <Label for="w-clickless" class="mt-3 items-start gap-2.5 border-t pt-3 font-normal">
+                  <Switch id="w-clickless" class="mt-px" bind:checked={config.clickless} />
+                  <span class="flex flex-col gap-0.5">
+                    <span class="text-sm">Clickless mode</span>
+                    <span class="text-muted-foreground text-xs leading-relaxed">
+                      Alerts only. Fishing, auto merchant and items need it off.
+                    </span>
+                  </span>
+                </Label>
+
+              {:else if current === "merchants"}
+                <div class="flex flex-col gap-1.5">
+                  {#each merchants as m (m.name)}
+                    <Label for="m-{m.name}" class="gap-2.5 font-normal">
+                      <span class="size-2 shrink-0" style="background:{m.color}"></span>
+                      <span class="w-14 text-sm">{m.title}</span>
+                      <Switch id="m-{m.name}" checked={alertOn(m.name)} onCheckedChange={(v) => setAlert(m.name, v)} />
+                    </Label>
+                  {/each}
+                </div>
+                <Label for="w-auto" class="mt-3 gap-2.5 border-t pt-3 font-normal {config.clickless ? 'opacity-50' : ''}">
+                  <Switch id="w-auto" checked={config.auto_merchant} onCheckedChange={setAuto} disabled={config.clickless} />
+                  <span class="text-sm">Auto merchant</span>
+                </Label>
+                <p class="text-muted-foreground mt-1.5 text-xs leading-relaxed">
+                  {#if config.clickless}
+                    Needs your mouse and keyboard, so it's off in clickless mode.
+                  {:else}
+                    Uses a Merchant Teleporter when Mari or Jester arrives and buys what you pick{config.auto_merchant ? " next" : ""}.
+                  {/if}
+                </p>
+
+              {:else if current === "buy"}
+                <div class="flex flex-col gap-2">
+                  {#each Object.entries(SELLS) as [name, { items }] (name)}
+                    {@const m = merchants.find((x) => x.name === name)}
+                    <div>
+                      <div class="mb-1 flex items-center gap-1.5 text-xs font-medium">
+                        <span class="size-2 shrink-0" style="background:{m?.color ?? 'currentColor'}"></span>{name}
+                      </div>
+                      <div class="flex flex-wrap gap-1">
+                        {#each items as item (item)}
+                          <button
+                            class="flex h-6 items-center gap-1 border px-1.5 text-xs transition-colors
+                              {buying(name, item) ? 'border-primary bg-accent text-accent-bright' : 'text-muted-foreground hover:bg-accent'}"
+                            aria-pressed={buying(name, item)}
+                            onclick={() => toggleBuy(name, item)}
+                          >
+                            {#if buying(name, item)}<Check class="size-3" />{/if}{item}
+                          </button>
+                        {/each}
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+
               {:else if current === "theme"}
                 <div class="grid grid-cols-3 gap-1.5">
                   {#each THEMES as t (t.id)}
@@ -250,11 +402,11 @@
                 </div>
 
               {:else if current === "pings"}
-                <RadioGroup.Root bind:value={preset} class="grid grid-cols-2 gap-2">
-                  {#each [["all", "All biomes", "A message for every biome. Rare ones ping."], ["rare", "Rare only", "Just the rare biomes, with pings."]] as [value, head, body] (value)}
+                <RadioGroup.Root bind:value={preset} class="grid gap-2">
+                  {#each [["all", "All biomes", "A message for every biome; rare ones ping."], ["rare", "Rare only", "Just the rare biomes, with pings."]] as [value, head, body] (value)}
                     <Label
                       for={value}
-                      class="has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent flex cursor-pointer flex-col items-start gap-1 rounded-lg border p-3 font-normal transition-colors"
+                      class="has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent flex cursor-pointer flex-col items-start gap-0.5 rounded-lg border px-3 py-2 font-normal transition-colors"
                     >
                       <span class="flex items-center gap-2 text-sm font-medium">
                         <RadioGroup.Item {value} id={value} />{head}
@@ -275,14 +427,13 @@
                   />
                 </div>
               {/if}
+              {#if stacked && current in HELP}
+                <p class="text-muted-foreground mt-4 flex min-w-0 gap-1.5 text-xs leading-relaxed">
+                  <Info class="mt-px size-3.5 shrink-0" />
+                  <span>{HELP[current as keyof typeof HELP]}</span>
+                </p>
+              {/if}
             </div>
-
-            {#if current in HELP}
-              <p class="text-muted-foreground mt-4 flex min-w-0 gap-1.5 text-xs leading-relaxed">
-                <Info class="mt-px size-3.5 shrink-0" />
-                <span>{HELP[current as keyof typeof HELP]}</span>
-              </p>
-            {/if}
           </div>
         {/if}
       </section>
@@ -290,7 +441,7 @@
   </div>
 
   <!-- the same place on every step after the welcome: Back left, forward right -->
-  <div class="flex h-16 shrink-0 items-center gap-2 px-6">
+  <div class="flex h-14 shrink-0 items-center gap-2 px-6">
     {#if step > 0}
       <Button variant="ghost" class="text-muted-foreground" onclick={() => go(-1)}><ArrowLeft /> Back</Button>
     {/if}

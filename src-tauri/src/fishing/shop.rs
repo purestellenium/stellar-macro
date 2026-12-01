@@ -10,6 +10,9 @@ use super::ocr::{self, fold};
 use super::screen::{self, Img};
 use super::{Fisher, R};
 
+/// Tries at opening the shop, each from a new camera angle.
+const CAMERA_TRIES: i32 = 6;
+
 /// Everything the merchants sell, as named in the shop.
 pub const MERCHANT_ITEMS: &[&str] = &[
     "Void Coin",
@@ -49,8 +52,11 @@ pub const MERCHANT_ITEMS: &[&str] = &[
 pub const MAX_BUY: u32 = 10_000;
 
 const SLOTS: [Ui; 5] = [Ui::MerchantSlot1, Ui::MerchantSlot2, Ui::MerchantSlot3, Ui::MerchantSlot4, Ui::MerchantSlot5];
-/// After Use, until the teleport lands.
-const TELEPORT_S: f64 = 3.0;
+/// After Use, about when the teleport lands. E is pressed again for a while after, in case
+/// it lands late.
+const TELEPORT_S: f64 = 1.0;
+/// On the first try, presses of E while waiting for the merchant to talk.
+const FIRST_PRESSES: i32 = 4;
 /// The dialogue slides off and the shop fades in from black.
 const SHOP_SHOWS_S: f64 = 8.0;
 /// The shop's answer line ("Purchased!", "Not enough…"), as a share of the client.
@@ -221,28 +227,72 @@ impl Fisher<'_> {
             self.ui_click(Ui::ItemSlot, 0.4)?;
             self.ui_click(Ui::Use, 0.4)?;
         }
-        self.ui_click(Ui::InventoryClose, 0.4)?;
+        self.ui_click(Ui::InventoryClose, 0.2)?;
         if found {
             self.nap(TELEPORT_S)?;
-            self.ui_click(Ui::InventoryClose, 0.3)?; // it can pop back up on arrival
         }
         Ok(found)
     }
 
-    /// Talk, skip the text, click the green Open Shop choice. Four tries.
-    fn open_shop(&self) -> R<bool> {
-        for _ in 0..4 {
-            if !self.dialogue_up() {
-                self.tap(super::route::Key::E.scan())?;
-                self.nap(1.0)?;
+    /// Turn the camera by dragging with the right button held, from the middle of the window
+    /// (clear of the game's buttons). `dx` turns it sideways, `dy` tilts it.
+    fn turn_camera(&self, dx: i32, dy: i32) -> R<()> {
+        self.front()?;
+        screen::glide(self.win.x + self.win.w / 2, self.win.y + self.win.h / 2);
+        screen::right(true);
+        let steps = 15;
+        let mut turned = Ok(());
+        for i in 0..steps {
+            let (x, y) = (dx * (i + 1) / steps - dx * i / steps, dy * (i + 1) / steps - dy * i / steps);
+            screen::nudge(x, y);
+            turned = self.nap(0.015);
+            if turned.is_err() {
+                break;
             }
-            for _ in 0..3 {
+        }
+        screen::right(false);
+        turned?;
+        self.nap(0.3)
+    }
+
+    /// Talk, skip the text, click the green Open Shop choice. If the merchant's E prompt
+    /// doesn't show (the camera can hide them), each try looks from another angle: as it
+    /// was, squared up by Collection, then turned a third of the way round each time, the
+    /// last also tilted down.
+    fn open_shop(&self) -> R<bool> {
+        for go in 0..CAMERA_TRIES {
+            match go {
+                0 => {}
+                1 => {
+                    self.align_camera()?;
+                }
+                _ => {
+                    let w = self.win.w.max(800);
+                    self.turn_camera(w / 3, if go == CAMERA_TRIES - 1 { w / 12 } else { 0 })?;
+                }
+            }
+            // on the first try the teleport may still be landing: press E a few times
+            let presses = if go == 0 { FIRST_PRESSES } else { 1 };
+            for press in 0..presses {
                 if self.dialogue_up() {
                     break;
                 }
-                self.ui_click(Ui::SkipDialogue, 0.3)?;
+                if press == 2 {
+                    self.ui_click(Ui::InventoryClose, 0.2)?; // it can pop back up on arrival
+                }
+                self.tap(super::route::Key::E.scan())?;
+                self.nap(0.5)?;
+                for _ in 0..3 {
+                    if self.dialogue_up() {
+                        break;
+                    }
+                    self.ui_click(Ui::SkipDialogue, 0.2)?;
+                }
+                if self.until(0.6, || self.dialogue_up())? {
+                    break;
+                }
             }
-            self.nap(0.8)?;
+            self.nap(0.3)?; // the choices finish fading in
             let Some((x, y)) = self.dialogue_up().then(|| self.choice(true)).flatten() else { continue };
             self.click_at(x, y, 1.5)?;
             if self.dialogue_up() {

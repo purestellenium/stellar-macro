@@ -20,7 +20,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
     KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
-    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT, MOD_NOREPEAT, RegisterHotKey,
+    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT, MOD_NOREPEAT, RegisterHotKey,
     UnregisterHotKey,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -401,6 +401,26 @@ pub fn left(down: bool) -> bool {
     let (x, y) = cursor();
     let (ax, ay) = to_abs(x, y);
     mouse(ABS | MOUSEEVENTF_LEFTDOWN, ax, ay)
+}
+
+/// Right button down/up where the pointer is (held, it turns Roblox's camera).
+pub fn right(down: bool) -> bool {
+    if !down {
+        return mouse(MOUSEEVENTF_RIGHTUP, 0, 0);
+    }
+    if halted() {
+        return false;
+    }
+    mouse(MOUSEEVENTF_RIGHTDOWN, 0, 0)
+}
+
+/// Move the pointer by (dx, dy), as a mouse would: what turns the camera while the right
+/// button is held.
+pub fn nudge(dx: i32, dy: i32) -> bool {
+    if halted() {
+        return false;
+    }
+    mouse(MOUSEEVENTF_MOVE, dx, dy)
 }
 
 /// Turn the wheel where the pointer is, `notches` clicks: positive scrolls down.

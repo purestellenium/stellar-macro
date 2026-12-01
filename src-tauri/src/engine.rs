@@ -226,6 +226,11 @@ impl Engine {
         if self.shared.lock().unwrap().config.clickless {
             return Err("Clickless mode is on. Turn it off to fish.".into());
         }
+        // fishing starts the macro too (alerts, chores); without a webhook or server link
+        // it can't, and fishing goes ahead on its own
+        if let Err(why) = self.set_running(app, true) {
+            self.shared.lock().unwrap().feed("macro", format!("Not started with fishing: {why}"));
+        }
         fishing::halt_all(false);
         let win = fishing::screen::roblox().ok_or("Open Roblox first (and don't minimise it).")?;
         let opts = {
@@ -729,7 +734,7 @@ pub fn watch_merchants(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app:
                     // sent once the visit has a screenshot and the stock (see merchant_done)
                     s.held_arrival = Some(HeldArrival { name: m.name, notify: n, at: now, since: Instant::now() });
                 } else {
-                    let post = arrival_post(&s, m, now);
+                    let post = arrival_post(&s, m, now, None);
                     send(&mut s, &webhooks, post, n);
                 }
             }
@@ -740,7 +745,7 @@ pub fn watch_merchants(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app:
             && let Some(h) = s.held_arrival.take()
             && let Some(m) = merchant::merchant(h.name)
         {
-            let post = arrival_post(&s, m, h.at);
+            let post = arrival_post(&s, m, h.at, None);
             send(&mut s, &webhooks, post, h.notify);
         }
         if changed {
@@ -749,12 +754,28 @@ pub fn watch_merchants(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app:
     }
 }
 
-/// "Mari has arrived...", when they leave, and a Join button.
-fn arrival_post(s: &Shared, m: &merchant::Merchant, at: u64) -> Post {
-    Post::new(&s.config.webhook_url, "", m.arrival, m.color)
-        .thumbnail(Some(m.portrait.to_string()))
-        .line(format!("Leaves **<t:{}:R>**", at + MERCHANT_STAYS_S))
+/// "Mari has arrived...", their stock if auto merchant read it, when they leave, and a
+/// Join button.
+fn arrival_post(s: &Shared, m: &merchant::Merchant, at: u64, stock: Option<&[String]>) -> Post {
+    let mut post = Post::new(&s.config.webhook_url, "", m.arrival, m.color).thumbnail(Some(m.portrait.to_string()));
+    if let Some(stock) = stock {
+        post = with_stock(post, stock).line("");
+    }
+    post.line(format!("Leaves **<t:{}:R>**", at + MERCHANT_STAYS_S))
         .join("Join server", &s.config.private_server)
+}
+
+/// A "Stock" section: each item the shop showed, in code.
+fn with_stock(mut post: Post, stock: &[String]) -> Post {
+    post = post.line("**Stock**");
+    if stock.is_empty() {
+        return post.line("couldn't read the shop");
+    }
+    for item in stock {
+        // names come from MERCHANT_ITEMS (or the buy list), never raw OCR text
+        post = post.line(format!("`{}`", item.replace('`', "")));
+    }
+    post
 }
 
 fn send(s: &mut Shared, webhooks: &Webhooks, post: Post, notify: Notify) {
@@ -874,14 +895,14 @@ fn merchant_done(s: &mut Shared, webhooks: &Webhooks, name: &str, visit: fishing
     let amount = |n: Option<u32>| n.map_or("max".to_string(), |n| format!("x{n}"));
     // the arrival alert held for this visit: the visit's news goes out in it
     let held = s.held_arrival.take_if(|h| h.name == name);
-    let arrival = |s: &Shared| match (&held, m) {
-        (Some(h), Some(m)) => Some(arrival_post(s, m, h.at)),
+    let arrival = |s: &Shared, stock: Option<&[String]>| match (&held, m) {
+        (Some(h), Some(m)) => Some(arrival_post(s, m, h.at, stock)),
         _ => None,
     };
     let post = match visit {
         fishing::Visit::NoTeleporter => {
             s.feed("merchant", format!("Couldn't visit {name}: no Merchant Teleporter in the Inventory"));
-            match arrival(s) {
+            match arrival(s, None) {
                 Some(p) => p.field("Auto merchant", "Couldn't visit: no Merchant Teleporter in the Inventory"),
                 None => Post::new(&url, "Auto merchant", format!("Couldn't visit {name}"), webhook::BAD)
                     .description("No Merchant Teleporter in the Inventory.")
@@ -890,7 +911,7 @@ fn merchant_done(s: &mut Shared, webhooks: &Webhooks, name: &str, visit: fishing
         }
         fishing::Visit::NoShop => {
             s.feed("merchant", format!("Teleported to {name}, but their shop didn't open"));
-            match arrival(s) {
+            match arrival(s, None) {
                 Some(p) => p.field("Auto merchant", "Teleported, but the shop didn't open"),
                 None => Post::new(&url, "Auto merchant", format!("{name}'s shop didn't open"), webhook::BAD)
                     .description("The teleport may have missed, or they'd already left.")
@@ -907,19 +928,19 @@ fn merchant_done(s: &mut Shared, webhooks: &Webhooks, name: &str, visit: fishing
                     format!("Bought from {name}: {}", list.join(", "))
                 },
             );
-            let in_stock = if stock.is_empty() { "couldn't read the shop".to_string() } else { stock.join("\n") };
-            let bought_text = if list.is_empty() { "nothing on your list".to_string() } else { list.join("\n") };
-            let mut post = match arrival(s) {
+            let mut post = match arrival(s, Some(&stock)) {
                 Some(p) => p,
-                None => Post::new(
-                    &url,
-                    "Auto merchant",
-                    if list.is_empty() { format!("Nothing to buy from {name}") } else { format!("Bought from {name}") },
-                    color,
-                )
-                .thumbnail(m.map(|m| m.portrait.to_string())),
+                None => with_stock(
+                    Post::new(
+                        &url,
+                        "Auto merchant",
+                        if list.is_empty() { format!("Nothing to buy from {name}") } else { format!("Bought from {name}") },
+                        color,
+                    )
+                    .thumbnail(m.map(|m| m.portrait.to_string())),
+                    &stock,
+                ),
             };
-            post = post.field("In stock", in_stock).field("Bought", bought_text);
             if let Some(fishing::Shot(jpeg)) = shot {
                 post = post.image("shop.jpg", jpeg);
             }
@@ -965,13 +986,11 @@ pub fn watch_chores(shared: Arc<Mutex<Shared>>, webhooks: Arc<Webhooks>, app: Ap
             } else {
                 next_jump = None;
             }
-            // daily rewards: after the reset, and after joining a server (a new log)
+            // daily rewards: after the reset, and after joining a server (a new log). A join
+            // seen while paused still counts: it's claimed once the macro or fishing starts.
             if s.status.log_file != log {
                 log = s.status.log_file.clone();
-                joined = active.then(|| now + DAILY_AFTER_JOIN);
-            }
-            if !active {
-                joined = None;
+                joined = Some(now + DAILY_AFTER_JOIN);
             }
             let reset = crate::clock::unix_now() >= next_daily;
             if reset {
@@ -1157,6 +1176,25 @@ mod tests {
             hooks.send_wait(post).unwrap();
             println!("sent {}", m.title);
         }
+    }
+
+    /// Posts a sample of Mari's arrival alert after an auto merchant visit (stock and a shop
+    /// screenshot), built by arrival_post like merchant_done does (no pings). The screenshot
+    /// comes from the JPEG at SHOP_JPG. `cargo test sample_mari_visit -- --ignored`
+    #[test]
+    #[ignore]
+    fn sample_mari_visit() {
+        let engine = Engine::new(config::load());
+        let s = engine.shared.lock().unwrap();
+        assert!(config::valid_webhook(&s.config.webhook_url), "no webhook in settings");
+        let mari = merchant::MERCHANTS.iter().find(|m| m.name == "Mari").unwrap();
+        let stock: Vec<String> =
+            ["Speed Potion", "Lucky Potion", "Mixed Potion", "Speed Potion L", "Lucky Potion"].map(String::from).to_vec();
+        let mut post = arrival_post(&s, mari, now_ms() / 1000, Some(&stock));
+        if let Ok(path) = std::env::var("SHOP_JPG") {
+            post = post.image("shop.jpg", std::fs::read(path).unwrap());
+        }
+        Webhooks::start().send_wait(post).unwrap();
     }
 
     /// Runs the Stop button's goodbye with the macro marked running: posts "Macro stopped".

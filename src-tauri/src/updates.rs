@@ -42,6 +42,12 @@ async fn check(app: &AppHandle) -> Result<Option<String>, String> {
     Ok(version)
 }
 
+/// Check now (the Credits tab's button): the newer version, or None if up to date.
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
+    check(&app).await.map_err(|e| format!("Couldn't check for updates: {e}"))
+}
+
 #[tauri::command]
 pub fn update_available(app: AppHandle) -> Option<String> {
     app.state::<Available>().0.lock().unwrap().clone()

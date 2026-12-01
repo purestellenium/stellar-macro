@@ -65,7 +65,7 @@ impl Fisher<'_> {
 
     /// Open and shut Collection, which squares the camera so the walk goes the same way
     /// every time. False if it never opened or never shut.
-    fn align_camera(&self) -> R<bool> {
+    pub(super) fn align_camera(&self) -> R<bool> {
         let mut opened = false;
         for go in 0..TRIES {
             if go > 0 {
