@@ -258,8 +258,10 @@ impl Fisher<'_> {
     /// Talk, skip the text, click the green Open Shop choice. If the merchant's E prompt
     /// doesn't show (the camera can hide them), each try looks from another angle: as it
     /// was, squared up by Collection, then turned a third of the way round each time, the
-    /// last also tilted down.
-    fn open_shop(&self) -> R<bool> {
+    /// last also tilted down. A try only counts once the shop's slots can be read: sunlit
+    /// grass or a red sign can pass for the dialogue's colours, and a click on that would
+    /// otherwise end the search with no shop and no other angle tried.
+    fn open_shop(&self, names: &[&str]) -> R<bool> {
         for go in 0..CAMERA_TRIES {
             match go {
                 0 => {}
@@ -298,9 +300,10 @@ impl Fisher<'_> {
             if self.dialogue_up() {
                 continue; // the click was lost
             }
-            self.leave_dialogue(false)?;
-            self.nap(0.5)?;
-            return Ok(true);
+            if self.until(SHOP_SHOWS_S, || SLOTS.iter().any(|&s| self.slot_item(s, names).is_some()))? {
+                return Ok(true);
+            }
+            self.leave_dialogue(false)?; // no shop: that wasn't the merchant's dialogue
         }
         Ok(false)
     }
@@ -455,14 +458,14 @@ impl Fisher<'_> {
         if !self.teleport()? {
             return Ok(Visit::NoTeleporter);
         }
-        if !self.open_shop()? {
-            return Ok(Visit::NoShop);
-        }
         let mut names: Vec<&str> = MERCHANT_ITEMS.to_vec();
         for (w, _) in wanted {
             if !names.contains(&w.as_str()) {
                 names.push(w);
             }
+        }
+        if !self.open_shop(&names)? {
+            return Ok(Visit::NoShop);
         }
         let stock = self.read_shop(&names)?;
         let shot = screen::capture(&self.win).and_then(|img| screen::jpeg(&img)).map(Shot);
