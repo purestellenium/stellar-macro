@@ -916,13 +916,18 @@ fn merchant_done(s: &mut Shared, webhooks: &Webhooks, name: &str, visit: fishing
                     .small(),
             }
         }
-        fishing::Visit::NoShop => {
+        fishing::Visit::NoShop { shot } => {
             s.feed("merchant", format!("Teleported to {name}, but their shop didn't open"));
-            match arrival(s, None) {
+            let post = match arrival(s, None) {
                 Some(p) => p.field("Auto merchant", "Teleported, but the shop didn't open"),
                 None => Post::new(&url, "Auto merchant", format!("{name}'s shop didn't open"), webhook::BAD)
                     .description("The teleport may have missed, or they'd already left.")
                     .small(),
+            };
+            match shot {
+                // what was on screen instead, to see what went wrong
+                Some(fishing::Shot(jpeg)) => post.image("no_shop.jpg", jpeg),
+                None => post,
             }
         }
         fishing::Visit::Shopped { stock, bought, shot } => {

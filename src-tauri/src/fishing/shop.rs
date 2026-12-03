@@ -70,8 +70,9 @@ const BACKSPACE: u16 = 0x0E;
 pub enum Visit {
     /// No Merchant Teleporter in the Inventory.
     NoTeleporter,
-    /// Teleported, but the shop never opened (the merchant left, or the teleport missed).
-    NoShop,
+    /// Teleported, but the shop never opened (the merchant left, or the teleport missed),
+    /// with a screenshot of what was there instead.
+    NoShop { shot: Option<Shot> },
     /// What the shop had, what was bought (amount None = as many as possible), and a
     /// screenshot of the shop as it opened.
     Shopped { stock: Vec<String>, bought: Vec<(String, Option<u32>)>, shot: Option<Shot> },
@@ -465,7 +466,8 @@ impl Fisher<'_> {
             }
         }
         if !self.open_shop(&names)? {
-            return Ok(Visit::NoShop);
+            let shot = screen::capture(&self.win).and_then(|img| screen::jpeg(&img)).map(Shot);
+            return Ok(Visit::NoShop { shot });
         }
         let stock = self.read_shop(&names)?;
         let shot = screen::capture(&self.win).and_then(|img| screen::jpeg(&img)).map(Shot);
