@@ -19,21 +19,24 @@
 <br />
 
 ## What is this?
-Most Sol's RNG macros read your screen: you calibrate them to your resolution, they eat your CPU, and they break the moment your window changes size.
+An all-in-one Sol's RNG macro that's light where it can be and doesn't need calibrating.
 
-stellar macro reads the Roblox client's log instead. It knows your biome, aura and connection without looking at the screen, so it uses almost no CPU, needs no calibration, and works whatever your resolution or window size.
+- **Alerts don't watch the screen.** Your biome, aura and connection come from the Roblox client's log, and merchant visits from Roblox's cache. Alerts alone use almost no CPU and work with Roblox in the background. **Clickless mode** keeps the macro to just these.
+- **Playing for you does read the screen.** Fishing, auto merchant, auto pop, biome items, daily rewards and auto rejoin click buttons and walk your character, so they look at the game: colours for the fishing bar and dialogue buttons, and text read with OCR for shop items, the Biome Selector and Captain Flarg. These need the Roblox window in front while they run.
+- **No calibration.** Screen positions are worked out from your Roblox window's size and your Windows display scaling.
 
 ## Features
 - **Biome alerts**: sends each biome to a Discord webhook, set per biome to Off, Message or Ping. Glitched, Dreamspace and Cyberspace always ping `@everyone`, with a screenshot of the game.
 - **Aura & connection alerts**: hear about it when your equipped aura changes, or when you're disconnected, kicked or Roblox closes.
 - **Merchant alerts**: every visit from Mari, Jester and Rin.
-- **Live status**: current biome, aura and connection, with an activity feed and session biome counts.
-- **Auto fishing**: fishes, and sells to Captain Flarg when the bag is full.
+- **Live status & stats**: current biome, aura and connection with an activity feed, and biomes seen and fish caught per day.
+- **Auto fishing**: fishes, and walks to Captain Flarg to sell when the bag is full.
 - **Auto pop**: uses the potions you choose when a biome you choose starts.
 - **Auto merchant**: teleports to Mari or Jester and buys what's on your list, with a screenshot of their shop.
 - **Biome items**: uses the Biome Selector, Strange Controller and Biome Randomizer whenever they're off cooldown.
-- **Clickless mode**: never touches your keyboard or mouse, and alerts still work.
+- **Auto rejoin**: reopens your private server after a disconnect or crash.
 - **Anti-AFK & daily rewards**: jumps now and then, and claims your daily rewards.
+- **Clickless mode**: never touches your keyboard or mouse, and alerts still work.
 - **Automatic updates**: stellar macro updates itself from GitHub Releases.
 
 ## Installation
@@ -58,6 +61,8 @@ cargo test real_logs -- --ignored --nocapture   # replay your own Roblox logs
 - `src-tauri/src/webhook.rs`: Discord posts
 - `src-tauri/src/config.rs`: settings and the biome list
 - `src-tauri/src/merchant.rs`: merchant detection through Roblox's cache
+- `src-tauri/src/rejoin.rs`: auto rejoin
+- `src-tauri/src/fishing/`: everything that clicks or reads the screen: fishing and selling (`mod.rs`, `trip.rs`, `route.rs`), auto merchant (`shop.rs`), items and potions (`items.rs`, `chores.rs`, `selector.rs`), screen positions (`layout.rs`, `boxes.rs`), colour checks (`vision.rs`) and OCR (`ocr.rs`)
 - `src/routes/+page.svelte`: the window (shadcn-svelte)
 
 ## Acknowledgements
