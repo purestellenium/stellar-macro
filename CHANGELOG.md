@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.4 - 2026-12-07
+
+### New
+- Fishing stats add up across runs until the app closes
+- When the merchant's shop doesn't open, the merchant alert comes with a screenshot of what was on screen
+
+### Fixes
+- Auto merchant tries the other camera angles when it clicks something that only looked like the merchant's dialogue (sunlit grass, a red sign): a try only counts once the shop's items can be read
+- Merchant alerts say "Couldn't read the shop" instead of showing an empty stock section
+
 ## 0.2.3 - 2026-12-01
 
 ### Fixes

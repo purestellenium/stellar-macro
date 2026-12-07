@@ -1,6 +1,6 @@
 [package]
 name = "stellar-macro"
-version = "0.2.3"
+version = "0.2.4"
 description = "the all-in-one Sol's RNG macro - with biomes, auras, merchants, fishing, and more."
 authors = ["purestellenium"]
 license = "GPL-3.0-only"
