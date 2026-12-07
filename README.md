@@ -11,6 +11,13 @@
 
 <br />
 
+<p align="center">
+  <img src="./.github/assets/welcome.png" alt="stellar macro's welcome screen" width="49%" />
+  <img src="./.github/assets/status.png" alt="stellar macro's Status tab" width="49%" />
+</p>
+
+<br />
+
 ## What is this?
 Most Sol's RNG macros read your screen: you calibrate them to your resolution, they eat your CPU, and they break the moment your window changes size.
 
